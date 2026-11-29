@@ -4,7 +4,7 @@
  * - Navegación: Network-First con fallback a offline.html.
  * - Exclusión estricta de rutas autenticadas y transaccionales (/admin, /dashboard, /auth).
  */
-const VERSION = "sara-v2"
+const VERSION = "sara-v3"
 const STATIC_CACHE = `${VERSION}-static`
 const DATA_CACHE = `${VERSION}-data`
 const MEDIA_CACHE = `${VERSION}-media`
@@ -122,7 +122,6 @@ self.addEventListener("fetch", (event) => {
   const isStatic =
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
-    url.pathname.startsWith("/manifests/") ||
     /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/.test(url.pathname)
 
   if (isStatic) {
