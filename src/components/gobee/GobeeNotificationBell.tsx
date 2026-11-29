@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Gift, Sparkles, X, ArrowRight } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { DEFAULT_GOBEE_PROMOS } from '@/lib/gobee/gobeeWalletConstants';
@@ -24,14 +24,47 @@ export interface GobeeNotificationBellProps {
 
 const READ_STORAGE_KEY = 'gobee_read_notifications_v1';
 
+function buildBasePromos(role: 'cliente' | 'conductor'): GobeeNotificationItem[] {
+  if (role === 'cliente') {
+    return [
+      {
+        id: 'promo-welcome-ride',
+        title: '🎁 1er Viaje Gratis por Registrarte ($2.50 USD)',
+        message:
+          'Al crear tu cuenta de cliente tienes hasta $2.50 USD acreditados en tu Billetera GoBee para tu primer viaje.',
+        createdAt: new Date().toISOString(),
+        isPromo: true,
+      },
+      ...DEFAULT_GOBEE_PROMOS.map((p) => ({
+        id: p.id,
+        title: p.title,
+        message: p.description,
+        createdAt: p.createdAt,
+        isPromo: true,
+        minRechargeUSD: p.minRechargeUSD,
+        bonusUSD: p.bonusUSD,
+      })),
+    ];
+  }
+
+  return [
+    {
+      id: 'driver-wallet-info',
+      title: '💸 Nuevo Saldo de Retiro Activo',
+      message:
+        'Cuando un pasajero te pague con Billetera GoBee, el monto neto (descontada la comisión) sube directo a tu Saldo de Retiro bancario.',
+      createdAt: new Date().toISOString(),
+    },
+  ];
+}
+
 export function GobeeNotificationBell({
   role,
   theme = 'dark',
   onOpenWalletWithPromo,
 }: GobeeNotificationBellProps) {
-  const supabase = createClient();
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<GobeeNotificationItem[]>([]);
+  const [items, setItems] = useState<GobeeNotificationItem[]>(() => buildBasePromos(role));
   const [readIds, setReadIds] = useState<Record<string, boolean>>({});
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -55,93 +88,55 @@ export function GobeeNotificationBell({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
+  const loadNotifications = useCallback(async () => {
+    const basePromos = buildBasePromos(role);
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      const targetType = role === 'conductor' ? 'conductor_gobee' : 'cliente_gobee';
+      const { data } = await supabase
+        .from('notificaciones_globales')
+        .select('id, titulo, mensaje, created_at, destinatario_id, destinatario_tipo')
+        .in('destinatario_tipo', [targetType, 'todos_gobee'])
+        .order('created_at', { ascending: false })
+        .limit(12);
+
+      const filteredDb: GobeeNotificationItem[] = (data || [])
+        .filter((row) => !row.destinatario_id || (user && row.destinatario_id === user.id))
+        .map((row) => ({
+          id: String(row.id),
+          title: String(row.titulo || 'Notificación GoBee'),
+          message: String(row.mensaje || ''),
+          createdAt: String(row.created_at || new Date().toISOString()),
+          isPromo:
+            String(row.titulo || '').toLowerCase().includes('recarga') ||
+            String(row.titulo || '').includes('🎁') ||
+            String(row.titulo || '').includes('🎄'),
+          minRechargeUSD: 10,
+          bonusUSD: 3,
+        }));
+
+      setItems([...filteredDb, ...basePromos]);
+    } catch {
+      setItems(basePromos);
+    }
+  }, [role]);
+
   useEffect(() => {
-    let active = true;
-
-    const loadNotifications = async () => {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        const targetType = role === 'conductor' ? 'conductor_gobee' : 'cliente_gobee';
-        const { data } = await supabase
-          .from('notificaciones_globales')
-          .select('id, titulo, mensaje, created_at, destinatario_id, destinatario_tipo')
-          .in('destinatario_tipo', [targetType, 'todos_gobee'])
-          .order('created_at', { ascending: false })
-          .limit(12);
-
-        if (!active) return;
-
-        const filteredDb = (data || [])
-          .filter((row) => !row.destinatario_id || (user && row.destinatario_id === user.id))
-          .map((row) => ({
-            id: String(row.id),
-            title: String(row.titulo || 'Notificación GoBee'),
-            message: String(row.mensaje || ''),
-            createdAt: String(row.created_at || new Date().toISOString()),
-            isPromo: String(row.titulo || '').toLowerCase().includes('recarga') || String(row.titulo || '').includes('🎁'),
-            minRechargeUSD: 10,
-            bonusUSD: 3,
-          }));
-
-        // Incluir siempre la campaña promocional activa para motivar al cliente
-        const basePromos: GobeeNotificationItem[] =
-          role === 'cliente'
-            ? [
-                {
-                  id: 'promo-welcome-ride',
-                  title: '🎁 1er Viaje Gratis por Registrarte ($2.50 USD)',
-                  message:
-                    'Al crear tu cuenta de cliente tienes hasta $2.50 USD acreditados en tu Billetera GoBee para tu primer viaje.',
-                  createdAt: new Date().toISOString(),
-                  isPromo: true,
-                },
-                ...DEFAULT_GOBEE_PROMOS.map((p) => ({
-                  id: p.id,
-                  title: p.title,
-                  message: p.description,
-                  createdAt: p.createdAt,
-                  isPromo: true,
-                  minRechargeUSD: p.minRechargeUSD,
-                  bonusUSD: p.bonusUSD,
-                })),
-              ]
-            : [
-                {
-                  id: 'driver-wallet-info',
-                  title: '💸 Nuevo Saldo de Retiro Activo',
-                  message:
-                    'Cuando un pasajero te pague con Billetera GoBee, el monto neto (descontada la comisión) sube directo a tu Saldo de Retiro bancario.',
-                  createdAt: new Date().toISOString(),
-                },
-              ];
-
-        setItems([...filteredDb, ...basePromos]);
-      } catch {
-        // Fallback silencioso
-      }
-    };
-
     loadNotifications();
 
-    const channel = supabase
-      .channel(`gobee-bell-${role}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notificaciones_globales' },
-        () => {
-          loadNotifications();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      active = false;
-      supabase.removeChannel(channel);
+    if (typeof window === 'undefined') return;
+    const onFocus = () => {
+      loadNotifications();
     };
-  }, [role, supabase]);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [loadNotifications]);
 
   const unreadCount = items.filter((i) => !readIds[i.id]).length;
 
@@ -163,8 +158,11 @@ export function GobeeNotificationBell({
   const handleToggle = () => {
     const nextOpen = !open;
     setOpen(nextOpen);
-    if (nextOpen && unreadCount > 0) {
-      markAllAsRead();
+    if (nextOpen) {
+      loadNotifications();
+      if (unreadCount > 0) {
+        markAllAsRead();
+      }
     }
   };
 

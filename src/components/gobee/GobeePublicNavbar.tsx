@@ -156,7 +156,7 @@ export function GobeePublicNavbar({
           </nav>
 
           {/* DERECHA: Billetera + Campanita + Acción Contextual */}
-          <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -257,8 +257,8 @@ export function GobeePublicNavbar({
             )}
           </div>
 
-          {/* MÓVIL (< md): Campanita + Menú Limpio */}
-          <div className="flex md:hidden items-center gap-2">
+          {/* MÓVIL / TABLET (< lg): Campanita + Menú Limpio */}
+          <div className="flex lg:hidden items-center gap-2">
             <GobeeNotificationBell
               role={activeSection === 'conductor' ? 'conductor' : 'cliente'}
               theme={isLight ? 'light' : 'dark'}
@@ -280,9 +280,9 @@ export function GobeePublicNavbar({
           </div>
         </div>
 
-        {/* Drawer Móvil Ultra Limpio: Solo GoBee Pasajero y GoBee Conductor */}
+        {/* Drawer Móvil / Tablet (< lg) */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-black text-white border-b border-white/15 px-4 pt-3 pb-6 space-y-2.5 shadow-2xl">
+          <div className="lg:hidden bg-black text-white border-b border-white/15 px-4 pt-3 pb-6 space-y-2.5 shadow-2xl">
             <Link
               href="/gobee/pasajero"
               onClick={() => setMobileMenuOpen(false)}
