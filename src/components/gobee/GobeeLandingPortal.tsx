@@ -4,58 +4,42 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  AlertOctagon,
-  ArrowLeft,
   ArrowRight,
   ArrowUpDown,
-  Building2,
-  Calendar,
   Car,
-  Check,
-  CheckCircle2,
-  ChevronDown,
   ChevronRight,
-  Clock,
   Crosshair,
-  DollarSign,
   Download,
-  FileCheck2,
-  FileText,
+  Gift,
   HardHat,
   KeyRound,
+  Landmark,
   Loader2,
-  LogOut,
   MapPin,
-  Menu,
   Navigation,
   Package,
   QrCode,
+  Radio,
   Share2,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Star,
+  TrendingUp,
   Truck,
   UserCheck,
   Wallet,
   X,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   SaraFreightRoutingService,
   type SugerenciaDireccion,
 } from '@/lib/services/saraFreightRoutingService';
 import type { CategoriaVehiculo } from '@/lib/services/saraFreightPricingService';
+import type { GobeeInitialSessionUser } from '@/lib/gobee/getGobeeServerSession';
 import { GobeeHexLogo } from './GobeeHexLogo';
-import { GobeeNotificationBell } from './GobeeNotificationBell';
-import { GobeeClientWalletDrawer } from './GobeeClientWalletDrawer';
+import { GobeePublicNavbar, GobeePublicFooter } from './GobeePublicNavbar';
 
-export interface GobeeInitialSessionUser {
-  id: string;
-  email: string;
-  name: string;
-  isDriver: boolean;
-}
+export type { GobeeInitialSessionUser };
 
 type HeroTabKey = 'viajes' | 'mandaditos' | 'fletes' | 'renta';
 
@@ -85,12 +69,7 @@ export default function GobeeLandingPortal({
   forceLanding = false,
 }: GobeeLandingPortalProps) {
   const router = useRouter();
-  const supabase = createClient();
 
-  const [sessionUser, setSessionUser] = useState<GobeeInitialSessionUser | null>(initialUser);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Hero Widget states
   const [activeTab, setActiveTab] = useState<HeroTabKey>('viajes');
   const [originText, setOriginText] = useState('');
   const [destText, setDestText] = useState('');
@@ -107,7 +86,6 @@ export default function GobeeLandingPortal({
   const [selectedFleteVehicle, setSelectedFleteVehicle] = useState<CategoriaVehiculo>('PICKUP_1T');
   const [formHint, setFormHint] = useState<string | null>(null);
 
-  // Renta mode states
   const todayStr = useMemo(() => toDateInputValue(new Date()), []);
   const tomorrowStr = useMemo(() => toDateInputValue(new Date(Date.now() + 86400000)), []);
   const [rentaCiudad, setRentaCiudad] = useState('Loja');
@@ -117,23 +95,13 @@ export default function GobeeLandingPortal({
   const [rentaHoras, setRentaHoras] = useState<number>(4);
   const [rentaConChofer, setRentaConChofer] = useState(false);
 
-  // Simulador de ingresos conductor
-  const [simVehicle, setSimVehicle] = useState<'urbano' | 'pickup' | 'pesado'>('urbano');
-  const [simHoursPerDay, setSimHoursPerDay] = useState<number>(7);
-  const [simDaysPerWeek, setSimDaysPerWeek] = useState<number>(6);
-  const [openReqIdx, setOpenReqIdx] = useState<number>(0);
-
-  // Modal guía instalación iOS / QR y Billetera Cliente
   const [iosGuideModal, setIosGuideModal] = useState<'cliente' | 'conductor' | null>(null);
-  const [walletDrawerOpen, setWalletDrawerOpen] = useState(false);
-  const [walletSuggestedAmt, setWalletSuggestedAmt] = useState(10);
 
   const originWrapRef = useRef<HTMLDivElement>(null);
   const destWrapRef = useRef<HTMLDivElement>(null);
   const originTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const destTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Smart Bypass para PWA instalada en escritorio/tablet
   useEffect(() => {
     if (forceLanding || typeof window === 'undefined') return;
     const isStandalone =
@@ -142,21 +110,22 @@ export default function GobeeLandingPortal({
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
     if (isStandalone) {
-      router.replace(sessionUser?.isDriver ? '/modulos/fletes/conductores' : '/modulos/fletes');
+      router.replace(initialUser?.isDriver ? '/modulos/fletes/conductores' : '/modulos/fletes');
     }
-  }, [forceLanding, router, sessionUser]);
+  }, [forceLanding, router, initialUser]);
 
-  // Prefetch de la cabina operativa cuando el navegador está libre
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const timer = setTimeout(() => {
       router.prefetch('/modulos/fletes');
-      router.prefetch('/modulos/fletes/auth');
-    }, 900);
+      router.prefetch('/gobee/pasajero');
+      router.prefetch('/gobee/conductor');
+      router.prefetch('/gobee/seguridad');
+      router.prefetch('/gobee/tienda-online');
+    }, 800);
     return () => clearTimeout(timer);
   }, [router]);
 
-  // Cerrar dropdowns de autocompletado al clic afuera
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (originWrapRef.current && !originWrapRef.current.contains(e.target as Node)) {
@@ -341,37 +310,6 @@ export default function GobeeLandingPortal({
     }
   };
 
-  const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    setSessionUser(null);
-    router.refresh();
-  };
-
-  const selectTabAndScroll = (tab: HeroTabKey) => {
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
-    const el = document.getElementById('gobee-hero-widget');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-
-  // Cálculo transparente del micro-simulador de ingresos semanales
-  const driverProjection = useMemo(() => {
-    const hourlyNetRates = {
-      urbano: 8.5, // Moto / Auto combinando viajes + mandaditos sin horas muertas
-      pickup: 14.5, // Camioneta 1.2T mudanzas + ferretería + mandaditos grandes
-      pesado: 28.0, // Camión / Volqueta 14m³ con retorno pagado Backhaul
-    };
-    const rate = hourlyNetRates[simVehicle];
-    const grossWeekly = Math.round(rate * simHoursPerDay * simDaysPerWeek);
-    const backhaulBonus = simVehicle === 'pesado' ? Math.round(grossWeekly * 0.18) : Math.round(grossWeekly * 0.08);
-    return {
-      base: grossWeekly,
-      bonus: backhaulBonus,
-      total: grossWeekly + backhaulBonus,
-    };
-  }, [simVehicle, simHoursPerDay, simDaysPerWeek]);
-
-  // Datos dinámicos para la tarjeta visual derecha del Hero
   const heroShowcase = useMemo(() => {
     switch (activeTab) {
       case 'mandaditos':
@@ -424,238 +362,26 @@ export default function GobeeLandingPortal({
   return (
     <div className="min-h-screen bg-white text-[#09090B] font-sans antialiased selection:bg-[#FDBE3B] selection:text-[#111827]">
       {/* ===================================================================== */}
-      {/* 1. NAVBAR STICKY ESTILO UBER (#000000) + SESIÓN UNIFICADA SUPABASE     */}
+      {/* 1. NAVBAR SIMPLIFICADO (SOLO GOBEE PASAJERO | GOBEE CONDUCTOR)        */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-50 h-16 bg-black text-white border-b border-white/10">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          {/* Izquierda: Identidad GoBee + Verticales */}
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-3">
-              <Link
-                href="/"
-                title="Volver al Ecosistema Grupo SARA"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </Link>
-              <Link href="/gobee?landing=1" className="inline-flex items-center gap-2.5 group">
-                <GobeeHexLogo size="sm" className="group-hover:scale-105 transition-transform" />
-                <div className="leading-none">
-                  <span className="font-display text-xl font-black tracking-tight text-white">
-                    Go<span className="text-[#FDBE3B]">Bee</span>
-                  </span>
-                  <span className="hidden sm:block text-[10px] font-semibold text-zinc-400 tracking-wide">
-                    by Grupo SARA
-                  </span>
-                </div>
-              </Link>
-            </div>
-
-            <nav className="hidden lg:flex items-center gap-1" aria-label="Servicios GoBee">
-              {(
-                [
-                  { key: 'viajes', label: 'Viaja' },
-                  { key: 'mandaditos', label: 'Mandaditos' },
-                  { key: 'fletes', label: 'Fletes' },
-                  { key: 'renta', label: 'Renta' },
-                ] as { key: HeroTabKey; label: string }[]
-              ).map((item) => {
-                const isActive = activeTab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => selectTabAndScroll(item.key)}
-                    className={`px-3.5 py-2 rounded-full text-sm font-semibold transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-white/15 text-[#FDBE3B]'
-                        : 'text-zinc-200 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-              <span className="h-4 w-px bg-white/15 mx-1.5" aria-hidden="true" />
-              <a
-                href="#conduce"
-                className="px-3.5 py-2 rounded-full text-sm font-semibold text-zinc-200 hover:bg-white/10 hover:text-white transition-colors"
-              >
-                Conduce
-              </a>
-              <a
-                href="#seguridad"
-                className="px-3.5 py-2 rounded-full text-sm font-semibold text-zinc-200 hover:bg-white/10 hover:text-white transition-colors"
-              >
-                Seguridad
-              </a>
-              <a
-                href="#empresas"
-                className="px-3.5 py-2 rounded-full text-sm font-semibold text-zinc-200 hover:bg-white/10 hover:text-white transition-colors"
-              >
-                Empresas
-              </a>
-            </nav>
-          </div>
-
-          {/* Derecha: Campanita + Billetera + Estado de Sesión SSO */}
-          <div className="hidden md:flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setWalletSuggestedAmt(10);
-                setWalletDrawerOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-[#FDBE3B]/35 text-xs font-extrabold text-[#FDBE3B] cursor-pointer"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Billetera GoBee</span>
-            </button>
-
-            <GobeeNotificationBell
-              role="cliente"
-              theme="dark"
-              onOpenWalletWithPromo={(amt) => {
-                setWalletSuggestedAmt(amt);
-                setWalletDrawerOpen(true);
-              }}
-            />
-
-            {sessionUser ? (
-              <>
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-900 border border-white/15 text-xs">
-                  <span className="w-6 h-6 rounded-full bg-[#FDBE3B] text-[#111827] font-black flex items-center justify-center uppercase">
-                    {sessionUser.name.charAt(0)}
-                  </span>
-                  <span className="font-semibold text-zinc-100 max-w-[130px] truncate">
-                    Hola, {sessionUser.name.split(' ')[0]}
-                  </span>
-                </div>
-                <Link
-                  href={sessionUser.isDriver ? '/modulos/fletes/conductores' : '/modulos/fletes'}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
-                >
-                  <span>{sessionUser.isDriver ? 'Ir a Cabina' : 'Ir al Mapa'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  title="Cerrar sesión"
-                  className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </>
-            ) : (
-              <>
-                <Link
-                  href="/modulos/fletes/auth"
-                  className="px-4 py-2 rounded-full text-sm font-semibold text-white hover:bg-white/10 transition-colors"
-                >
-                  Iniciar sesión
-                </Link>
-                <Link
-                  href="/modulos/fletes/auth?modo=registro"
-                  className="px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
-                >
-                  Regístrate
-                </Link>
-              </>
-            )}
-          </div>
-
-          {/* Botón Menú Móvil */}
-          <div className="flex md:hidden items-center gap-2">
-            <Link
-              href={
-                sessionUser
-                  ? sessionUser.isDriver
-                    ? '/modulos/fletes/conductores'
-                    : '/modulos/fletes'
-                  : '/modulos/fletes/auth'
-              }
-              className="px-3.5 py-2 rounded-full bg-[#FDBE3B] text-[#111827] text-xs font-black"
-            >
-              {sessionUser ? 'Abrir Mapa' : 'Ingresar'}
-            </Link>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Abrir menú"
-              className="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/10"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Drawer Móvil */}
-        {mobileMenuOpen && (
-          <div className="md:hidden bg-black border-b border-white/15 px-4 pt-3 pb-6 space-y-2 shadow-2xl">
-            <div className="grid grid-cols-2 gap-2 pb-2">
-              {(
-                [
-                  { key: 'viajes', label: '🚕 Viajes' },
-                  { key: 'mandaditos', label: '📦 Mandaditos' },
-                  { key: 'fletes', label: '🚛 Fletes' },
-                  { key: 'renta', label: '🔑 Renta' },
-                ] as { key: HeroTabKey; label: string }[]
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => selectTabAndScroll(t.key)}
-                  className="min-h-[48px] rounded-xl bg-zinc-900 border border-white/10 text-left px-3.5 text-sm font-bold text-white"
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <a
-              href="#conduce"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-3 px-3 rounded-xl text-sm font-semibold text-zinc-200 hover:bg-white/10"
-            >
-              Conduce y gana con GoBee
-            </a>
-            <a
-              href="#seguridad"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-3 px-3 rounded-xl text-sm font-semibold text-zinc-200 hover:bg-white/10"
-            >
-              Seguridad Activa 360°
-            </a>
-            <a
-              href="#empresas"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-3 px-3 rounded-xl text-sm font-semibold text-zinc-200 hover:bg-white/10"
-            >
-              GoBee para Empresas y Obras
-            </a>
-          </div>
-        )}
-      </header>
+      <GobeePublicNavbar initialUser={initialUser} activeSection="home" theme="dark" />
 
       {/* ===================================================================== */}
-      {/* 2. HERO TRANSACCIONAL "ZERO-SCROLL" (ESTILO UBER.COM/US/ES/)          */}
+      {/* 2. HERO PRINCIPAL COTIZADOR MULTIMODAL (ESPACIADO LIMPIO SIN CORTE)   */}
       {/* ===================================================================== */}
-      <section
-        id="gobee-hero-widget"
-        className="relative bg-white pt-8 pb-14 lg:py-16 border-b border-zinc-200/80"
-      >
+      <section className="relative bg-white pt-12 pb-16 lg:py-20 border-b border-zinc-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* COLUMNA IZQUIERDA: Cotizador Vivo Multimodal */}
+          {/* Izquierda: Cotizador */}
           <div className="lg:col-span-6 space-y-6">
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F4F4F5] border border-black/10 text-xs font-bold text-[#111827]">
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F4F4F5] border border-black/10 text-xs font-bold text-[#111827]">
                   <span className="w-2 h-2 rounded-full bg-[#059669]" />
                   <span>GoBee · Respaldado por Grupo SARA</span>
-                </div>
+                </span>
                 <Link
                   href="/modulos/fletes/auth?modo=registro"
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black shadow-2xs transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black transition-colors"
                 >
                   <span>🎁 Regístrate · 1er Viaje Gratis ($2.50)</span>
                 </Link>
@@ -674,7 +400,7 @@ export default function GobeeLandingPortal({
               </p>
             </div>
 
-            {/* Selector de 4 Pestañas Estilo Uber */}
+            {/* Selector 4 Modalidades */}
             <div
               role="tablist"
               aria-label="Modalidad GoBee"
@@ -706,28 +432,24 @@ export default function GobeeLandingPortal({
                         : 'text-[#52525B] hover:text-[#09090B] hover:bg-white/70'
                     }`}
                   >
-                    <Icon
-                      className={`w-4 h-4 ${active ? 'text-[#FDBE3B]' : 'text-current'}`}
-                    />
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#FDBE3B]' : 'text-current'}`} />
                     <span className="text-xs font-extrabold tracking-tight">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Formulario Transaccional */}
+            {/* Formulario */}
             <form onSubmit={handleHeroSubmit} className="space-y-3.5">
               {activeTab !== 'renta' ? (
                 <>
-                  {/* Conector Geométrico Clásico ● ─── ■ */}
                   <div className="relative space-y-2.5">
-                    {/* Línea conectora izquierda */}
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute left-[21px] top-[26px] bottom-[26px] w-[2px] bg-zinc-900 z-10"
                     />
 
-                    {/* Input Origen */}
+                    {/* Origen */}
                     <div ref={originWrapRef} className="relative">
                       <span
                         aria-hidden="true"
@@ -750,7 +472,6 @@ export default function GobeeLandingPortal({
                       <button
                         type="button"
                         onClick={handleUseMyGps}
-                        title="Usar mi ubicación GPS actual"
                         className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] px-3 rounded-lg bg-white hover:bg-[#FDBE3B] border border-black/10 text-xs font-bold text-[#111827] inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                       >
                         {gpsDetecting ? (
@@ -761,7 +482,6 @@ export default function GobeeLandingPortal({
                         <span>Mi GPS</span>
                       </button>
 
-                      {/* Sugerencias Origen */}
                       {showOriginSugs && originSugs.length > 0 && (
                         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden">
                           {originSugs.map((sug) => (
@@ -795,7 +515,6 @@ export default function GobeeLandingPortal({
                       )}
                     </div>
 
-                    {/* Botón Intercambiar Origen ⇅ Destino */}
                     {(originText || destText) && (
                       <button
                         type="button"
@@ -807,7 +526,7 @@ export default function GobeeLandingPortal({
                       </button>
                     )}
 
-                    {/* Input Destino */}
+                    {/* Destino */}
                     <div ref={destWrapRef} className="relative">
                       <span
                         aria-hidden="true"
@@ -830,7 +549,6 @@ export default function GobeeLandingPortal({
                         className="w-full min-h-[54px] pl-11 pr-12 py-3 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/70 focus:bg-white border border-transparent focus:border-black text-base font-medium text-[#09090B] placeholder:text-zinc-500 outline-none transition-all"
                       />
 
-                      {/* Sugerencias Destino */}
                       {showDestSugs && destSugs.length > 0 && (
                         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden">
                           {destSugs.map((sug) => (
@@ -865,7 +583,6 @@ export default function GobeeLandingPortal({
                     </div>
                   </div>
 
-                  {/* Selector compacto de tonelaje cuando está en Fletes */}
                   {activeTab === 'fletes' && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                       {FLETES_VEHICLE_CHIPS.map((v) => {
@@ -896,7 +613,6 @@ export default function GobeeLandingPortal({
                   )}
                 </>
               ) : (
-                /* MODO RENTA VEHICULAR IN-PLACE */
                 <div className="space-y-3 rounded-2xl bg-[#F4F4F5] p-4 border border-black/10">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-[#52525B] mb-1.5">
@@ -1015,7 +731,6 @@ export default function GobeeLandingPortal({
                 </div>
               )}
 
-              {/* Botones Primario + Secundario */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
                 <button
                   type="submit"
@@ -1029,30 +744,20 @@ export default function GobeeLandingPortal({
                   </span>
                 </button>
 
-                {!sessionUser ? (
-                  <Link
-                    href="/modulos/fletes/auth"
-                    className="min-h-[54px] px-5 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/80 text-[#09090B] text-sm font-bold inline-flex items-center justify-center border border-black/10 transition-colors"
-                  >
-                    Inicia sesión para ver tu actividad reciente
-                  </Link>
-                ) : (
-                  <Link
-                    href="/modulos/fletes"
-                    className="min-h-[54px] px-5 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/80 text-[#09090B] text-sm font-bold inline-flex items-center justify-center gap-2 border border-black/10 transition-colors"
-                  >
-                    <span>Abrir mapa completo</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </Link>
-                )}
+                <Link
+                  href="/modulos/fletes"
+                  className="min-h-[54px] px-5 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/80 text-[#09090B] text-sm font-bold inline-flex items-center justify-center gap-2 border border-black/10 transition-colors"
+                >
+                  <span>Abrir mapa completo</span>
+                  <ChevronRight className="w-4 h-4" />
+                </Link>
               </div>
             </form>
           </div>
 
-          {/* COLUMNA DERECHA: Visual Táctico en Vivo (0 KB de Leaflet, LCP < 1.5s) */}
+          {/* Derecha: Tarjeta Táctica */}
           <div className="lg:col-span-6">
             <div className="relative rounded-3xl bg-[#0B1120] text-white p-6 sm:p-8 shadow-2xl border border-black/10 overflow-hidden">
-              {/* Retícula vial vectorial ligera */}
               <svg
                 aria-hidden="true"
                 viewBox="0 0 600 420"
@@ -1069,7 +774,6 @@ export default function GobeeLandingPortal({
                   </pattern>
                 </defs>
                 <rect width="600" height="420" fill="url(#gobeeGrid)" />
-                {/* Polilínea de ruta estilo GPS GoBee */}
                 <path
                   d="M 85 320 C 170 300, 210 190, 315 180 C 400 172, 445 110, 515 88"
                   fill="none"
@@ -1082,7 +786,6 @@ export default function GobeeLandingPortal({
               </svg>
 
               <div className="relative z-10 flex flex-col justify-between min-h-[360px] space-y-6">
-                {/* Barra superior telemetría */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/80 border border-white/15 text-[11px] font-mono font-bold text-[#FBBF24]">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
@@ -1093,14 +796,11 @@ export default function GobeeLandingPortal({
                   </span>
                 </div>
 
-                {/* Centro visual: Tarjeta flotante de cotización y verificación */}
                 <div className="my-auto bg-zinc-950/90 backdrop-blur-md rounded-2xl p-5 border border-white/15 shadow-2xl space-y-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="space-y-1">
                       <div className="text-xs text-zinc-400 font-semibold">Unidad verificada</div>
-                      <div className="text-lg font-extrabold text-white">
-                        {heroShowcase.vehicle}
-                      </div>
+                      <div className="text-lg font-extrabold text-white">{heroShowcase.vehicle}</div>
                       <div className="inline-flex items-center gap-2 pt-0.5">
                         <span className="px-2.5 py-0.5 rounded-md bg-black border border-[#F59E0B] font-mono tabular-nums text-xs font-black text-white">
                           {heroShowcase.plate}
@@ -1119,7 +819,6 @@ export default function GobeeLandingPortal({
                     </div>
                   </div>
 
-                  {/* PIN de 4 dígitos + Rastreo */}
                   <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-zinc-300">PIN Seguro:</span>
@@ -1141,7 +840,6 @@ export default function GobeeLandingPortal({
                   </div>
                 </div>
 
-                {/* Pie de la tarjeta */}
                 <p className="text-xs sm:text-sm text-zinc-300 bg-black/65 rounded-xl px-4 py-2.5 border border-white/10">
                   {heroShowcase.caption}
                 </p>
@@ -1152,97 +850,79 @@ export default function GobeeLandingPortal({
       </section>
 
       {/* ===================================================================== */}
-      {/* 3. BENTO GRID DE "SUGERENCIAS" (ESTILO UBER.COM/US/ES/)               */}
+      {/* 3. MACRO-SECCIÓN A: TODAS LAS CARACTERÍSTICAS DE GOBEE PASAJERO       */}
       {/* ===================================================================== */}
-      <section className="py-14 sm:py-16 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-end justify-between gap-4 mb-7">
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-[#09090B]">
-                Sugerencias para hoy
+      <section className="py-16 sm:py-20 bg-[#F4F4F5] border-b border-zinc-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FDBE3B] text-[#111827] text-xs font-black uppercase tracking-wider">
+                <Car className="w-3.5 h-3.5" /> 01 · GoBee Pasajero
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-[#09090B]">
+                Todo lo que tienes como Pasajero, Cliente y Empresa
               </h2>
-              <p className="text-sm text-[#52525B] mt-1">
-                Elige un servicio y pasa directo al mapa con la modalidad configurada.
+              <p className="text-sm sm:text-base text-[#52525B]">
+                Muévete por tu ciudad, envía encomiendas, traslada mercadería o alquila vehículos con respaldo y promociones reales.
               </p>
             </div>
+
+            <Link
+              href="/gobee/pasajero"
+              className="min-h-[50px] px-6 rounded-full bg-black hover:bg-zinc-800 text-white font-black text-sm inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+            >
+              <span>Entrar a GoBee Pasajero</span>
+              <ArrowRight className="w-4 h-4 text-[#FDBE3B]" />
+            </Link>
           </div>
 
-          {/* En móvil: carrusel horizontal snap; en desktop: grilla 3x2 */}
-          <div className="flex md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory pb-2 md:pb-0">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {[
               {
-                title: 'Viajes sin sorpresas',
-                desc: 'Tarifa acordada desde el primer toque. Conductor verificado y ruta compartible.',
-                cta: 'Pedir viaje',
-                href: '/modulos/fletes?tab=viajes',
+                title: 'Viajes Urbanos Go & XL',
+                desc: 'Autos confortables, motos rápidas y SUVs familiares con tarifa acordada antes de arrancar.',
                 icon: Car,
-                badge: 'Go · XL',
               },
               {
-                title: 'Mandaditos Express',
-                desc: 'Llaves, documentos, repuestos o compras puerta a puerta en moto, auto o pickup.',
-                cta: 'Enviar ahora',
-                href: '/modulos/fletes?tab=mandaditos',
+                title: 'Mandaditos Express con PIN',
+                desc: 'Envía llaves, compras, repuestos o documentos urgentes en moto, auto o pickup con confirmación de 4 dígitos.',
                 icon: Package,
-                badge: 'PIN 4 dígitos',
               },
               {
-                title: 'Fletes y Mudanzas',
-                desc: 'Camionetas 1.2T y furgones 3.5T con precio justo por ruta real y rastreo GPS.',
-                cta: 'Cotizar flete',
-                href: '/modulos/fletes?tab=fletes&vehiculo=PICKUP_1T',
-                icon: Truck,
-                badge: '1.2T – 10T',
-              },
-              {
-                title: 'GoBee Renta',
-                desc: 'Alquila vehículos por horas o días con o sin chofer. Reserva con el 20%.',
-                cta: 'Explorar flota',
-                href: '/modulos/fletes?tab=renta',
-                icon: KeyRound,
-                badge: 'Horas / Días',
-              },
-              {
-                title: 'Obra Civil & Áridos',
-                desc: 'Volquetas 14m³ y plataformas pesadas MTOP conectadas con SARA Marketplace.',
-                cta: 'Pedir volqueta',
-                href: '/modulos/fletes?tab=fletes&vehiculo=VOLQUETA_V3A',
+                title: 'Fletes, Mudanzas y Obra Civil',
+                desc: 'Desde camionetas 1.2T hasta volquetas 14m³ MTOP con Acta Digital e-POD y Facturación SRI.',
                 icon: HardHat,
-                badge: 'MTOP · Obra',
               },
               {
-                title: 'Conduce y gana en USD',
-                desc: 'Una sola cuenta para recibir viajes, mandaditos, fletes o poner tu auto en renta.',
-                cta: 'Registrarme',
-                href: '/modulos/fletes/auth?rol=conductor',
-                icon: DollarSign,
-                badge: 'Socios GoBee',
+                title: 'Renta por Horas o Días',
+                desc: 'Alquila el vehículo ideal con o sin chofer reservando con el 20% y punto exacto de retiro en el mapa.',
+                icon: KeyRound,
               },
-            ].map((card) => {
-              const Icon = card.icon;
+              {
+                title: 'Billetera Digital + 1er Viaje Gratis',
+                desc: 'Recibe $2.50 al registrarte, multiplica tus recargas con promos de la campanita ($10 + $3) y paga en 1 toque.',
+                icon: Gift,
+              },
+              {
+                title: 'Seguridad 360° Ecuador',
+                desc: 'Botón SOS flotante hacia ECU-911 con audio silencioso y enlace de rastreo en vivo por WhatsApp sin instalar app.',
+                icon: ShieldCheck,
+              },
+            ].map((feat) => {
+              const Icon = feat.icon;
               return (
-                <Link
-                  key={card.title}
-                  href={card.href}
-                  className="snap-start shrink-0 w-[82vw] sm:w-[340px] md:w-auto group rounded-2xl bg-[#F4F4F5] hover:bg-zinc-200/75 border border-black/5 p-5 flex items-center justify-between gap-4 min-h-[154px] transition-colors"
+                <div
+                  key={feat.title}
+                  className="rounded-3xl bg-white border border-black/8 p-6 space-y-3 shadow-2xs"
                 >
-                  <div className="space-y-2.5 flex-1">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-white text-[11px] font-extrabold text-[#92400E] border border-black/10">
-                      {card.badge}
-                    </span>
-                    <h3 className="font-display text-lg font-extrabold text-[#09090B]">
-                      {card.title}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#52525B] leading-snug">{card.desc}</p>
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white group-hover:bg-black group-hover:text-white text-xs font-extrabold text-[#09090B] shadow-2xs transition-colors">
-                      <span>{card.cta}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
+                  <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] text-[#111827] flex items-center justify-center">
+                    <Icon className="w-6 h-6" />
                   </div>
-                  <div className="w-16 h-16 rounded-2xl bg-white border border-black/10 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Icon className="w-8 h-8 text-[#111827]" />
-                  </div>
-                </Link>
+                  <h3 className="font-display text-lg font-extrabold text-[#09090B]">
+                    {feat.title}
+                  </h3>
+                  <p className="text-sm text-[#52525B] leading-relaxed">{feat.desc}</p>
+                </div>
               );
             })}
           </div>
@@ -1250,395 +930,108 @@ export default function GobeeLandingPortal({
       </section>
 
       {/* ===================================================================== */}
-      {/* 4. ESCUDO "SEGURIDAD ACTIVA 360° ECUADOR" (ESTILO DIDI + UBER SAFETY) */}
+      {/* 4. MACRO-SECCIÓN B: TODAS LAS CARACTERÍSTICAS DE GOBEE CONDUCTOR      */}
       {/* ===================================================================== */}
-      <section id="seguridad" className="py-16 sm:py-20 bg-black text-white">
+      <section className="py-16 sm:py-20 bg-[#09090B] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div className="space-y-3 max-w-2xl">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-xs font-mono font-bold uppercase tracking-wider text-[#FBBF24]">
-                <ShieldCheck className="w-4 h-4" />
-                Seguridad Activa 360° · Ecuador
+            <div className="space-y-2.5 max-w-2xl">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FDBE3B]/15 border border-[#FDBE3B]/40 text-xs font-black uppercase tracking-wider text-[#FDBE3B]">
+                <UserCheck className="w-3.5 h-3.5" /> 02 · GoBee Conductor
               </span>
               <h2 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white">
-                Seguridad de verdad, desde que pides hasta que entregas.
+                Todo lo que tienes como Socio Conductor y Propietario
               </h2>
-              <p className="text-zinc-300 text-base leading-relaxed">
-                Cada viaje, mandadito, flete y renta opera con herramientas reales activas pensadas para nuestras calles y carreteras.
+              <p className="text-sm sm:text-base text-zinc-300">
+                Conduce en tus propios horarios, combina múltiples servicios y retira tus ganancias digitales directo a tu cuenta bancaria.
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2 font-mono text-xs">
-              <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/15 text-emerald-300">
-                ✓ ECU-911 Directo
-              </span>
-              <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/15 text-[#FBBF24]">
-                ✓ Rastreo sin instalar App
-              </span>
-              <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/15 text-white">
-                ✓ Acta Digital e-POD
-              </span>
-            </div>
+            <Link
+              href="/gobee/conductor"
+              className="min-h-[50px] px-6 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] font-black text-sm inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+            >
+              <span>Entrar a GoBee Conductor</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
 
-          {/* Bento de 5 Pilares Reales */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Pilar 1: SOS 2 segundos */}
-            <div className="lg:col-span-2 rounded-2xl bg-[#111827] border border-white/15 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div className="space-y-2.5">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-black uppercase">
-                  <AlertOctagon className="w-3.5 h-3.5" /> Botón SOS Flotante
-                </span>
-                <h3 className="font-display text-xl font-extrabold text-white">
-                  Alerta silenciosa + ECU-911 + Audio de respaldo
-                </h3>
-                <p className="text-sm text-zinc-300 leading-relaxed max-w-xl">
-                  Mantén presionado 2 segundos durante cualquier viaje: notificamos a tus contactos de confianza y central SARA con coordenadas exactas y grabación de audio, incluso en modo silencioso.
-                </p>
-              </div>
-              <div className="shrink-0 w-20 h-20 rounded-full bg-[#DC2626]/20 border-2 border-[#DC2626] flex flex-col items-center justify-center text-white font-mono">
-                <span className="text-sm font-black">SOS</span>
-                <span className="text-[10px] text-red-200">2.0 seg</span>
-              </div>
-            </div>
-
-            {/* Pilar 2: Link público sin app */}
-            <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 space-y-3">
-              <Share2 className="w-7 h-7 text-[#FBBF24]" />
-              <h3 className="font-display text-lg font-extrabold text-white">
-                Rastreo en vivo sin descargar nada
-              </h3>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Envía un enlace único por WhatsApp. Tu familia o tu cliente en obra sigue el vehículo, ETA y placa en tiempo real desde cualquier navegador.
-              </p>
-            </div>
-
-            {/* Pilar 3: Placa y conductor verificados */}
-            <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 space-y-3">
-              <UserCheck className="w-7 h-7 text-emerald-400" />
-              <h3 className="font-display text-lg font-extrabold text-white">
-                Conductor y placa verificados
-              </h3>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Antes de abrir la puerta o subir tu mercadería, validas foto, calificación, categoría vehicular y número de placa exacto en pantalla.
-              </p>
-            </div>
-
-            {/* Pilar 4: PIN de 4 dígitos */}
-            <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 space-y-3">
-              <KeyRound className="w-7 h-7 text-[#FBBF24]" />
-              <h3 className="font-display text-lg font-extrabold text-white">
-                Código PIN de recepción y renta
-              </h3>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Ninguna encomienda ni vehículo rentado se libera sin el código numérico de 4 dígitos del titular. Cero entregas equivocadas.
-              </p>
-            </div>
-
-            {/* Pilar 5: Acta Digital e-POD */}
-            <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 space-y-3">
-              <FileCheck2 className="w-7 h-7 text-emerald-400" />
-              <h3 className="font-display text-lg font-extrabold text-white">
-                Acta Digital e-POD & Factura SRI
-              </h3>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Cada entrega pesada o corporativa cierra con coordenada GPS, hora exacta, evidencia digital y respaldo tributario Grupo SARA.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===================================================================== */}
-      {/* 5. EMBUDO SOCIO CONDUCTOR + SIMULADOR SEMANAL USD (ESTILO DIDI/UBER)  */}
-      {/* ===================================================================== */}
-      <section id="conduce" className="py-16 sm:py-20 bg-[#F4F4F5] border-b border-zinc-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Izquierda: Simulador Interactivo */}
-          <div className="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-8 border border-black/10 shadow-sm space-y-6">
-            <div className="space-y-2">
-              <span className="inline-block px-3 py-1 rounded-full bg-[#FDBE3B] text-[#111827] text-xs font-black uppercase tracking-wider">
-                Conduce con GoBee
-              </span>
-              <h2 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-[#09090B]">
-                Una sola cuenta, cuatro fuentes de ingreso en dólares.
-              </h2>
-              <p className="text-sm sm:text-base text-[#52525B]">
-                Alterna entre pasajeros, mandaditos, fletes y retornos pagados (Backhaul) para eliminar horas muertas.
-              </p>
-            </div>
-
-            {/* Selector de vehículo simulador */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {(
-                [
-                  { id: 'urbano', title: 'Moto / Auto', sub: 'Viajes + Mandaditos' },
-                  { id: 'pickup', title: 'Camioneta Pickup', sub: 'Mudanzas + Envíos' },
-                  { id: 'pesado', title: 'Camión / Volqueta', sub: 'Obra + Backhaul' },
-                ] as const
-              ).map((opt) => {
-                const active = simVehicle === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSimVehicle(opt.id)}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                      active
-                        ? 'bg-black text-white border-black shadow-md'
-                        : 'bg-[#F4F4F5] text-[#09090B] border-black/10 hover:border-black/30'
-                    }`}
-                  >
-                    <div className="text-sm font-extrabold">{opt.title}</div>
-                    <div className={`text-xs ${active ? 'text-[#FDBE3B]' : 'text-[#52525B]'}`}>
-                      {opt.sub}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Controles Horas y Días */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs font-bold text-[#09090B]">
-                  <span>Horas activas al día</span>
-                  <span className="font-mono tabular-nums px-2 py-0.5 rounded bg-[#F4F4F5]">
-                    {simHoursPerDay} h / día
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={3}
-                  max={10}
-                  value={simHoursPerDay}
-                  onChange={(e) => setSimHoursPerDay(Number(e.target.value))}
-                  className="w-full accent-black cursor-pointer"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs font-bold text-[#09090B]">
-                  <span>Días por semana</span>
-                  <span className="font-mono tabular-nums px-2 py-0.5 rounded bg-[#F4F4F5]">
-                    {simDaysPerWeek} días / sem
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={3}
-                  max={7}
-                  value={simDaysPerWeek}
-                  onChange={(e) => setSimDaysPerWeek(Number(e.target.value))}
-                  className="w-full accent-black cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {/* Resultado proyectado */}
-            <div className="rounded-2xl bg-[#111827] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                  Ingreso semanal estimado en Ecuador
-                </div>
-                <div className="text-3xl sm:text-4xl font-black font-mono tabular-nums text-[#FDBE3B] mt-1">
-                  ${driverProjection.total.toLocaleString('en-US')} USD
-                </div>
-                <div className="text-xs text-emerald-300 font-mono mt-1">
-                  Incluye +${driverProjection.bonus} USD por combinación multi-servicio / retorno
-                </div>
-              </div>
-
-              <Link
-                href="/modulos/fletes/auth?rol=conductor"
-                className="min-h-[50px] px-6 rounded-xl bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] font-black text-sm inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
-              >
-                <span>Registrar mi vehículo</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-          </div>
-
-          {/* Derecha: Requisitos claros en Ecuador (Estilo DiDi Ecuador) */}
-          <div className="lg:col-span-5 space-y-4">
-            <h3 className="font-display text-2xl font-black text-[#09090B]">
-              Requisitos para conducir en Ecuador
-            </h3>
-            <p className="text-sm text-[#52525B]">
-              Activación digital rápida y sin trámites presenciales innecesarios.
-            </p>
-
-            <div className="space-y-2.5">
-              {[
-                {
-                  title: '1. Documentos del Socio Conductor',
-                  body: 'Cédula de ciudadanía ecuatoriana vigente (o RUC/RIMPE si deseas emitir factura) y licencia según tu unidad: Tipo A (moto), Tipo B (auto/camioneta liviana) o Tipo C/E (carga pesada y comercial).',
-                },
-                {
-                  title: '2. Requisitos del Vehículo',
-                  body: 'Matrícula vigente al día, placas legibles y vehículo en óptimas condiciones mecánicas y de presentación. Puedes habilitar simultáneamente Viajes, Mandaditos, Fletes o Renta.',
-                },
-                {
-                  title: '3. Cobros directos y transparentes',
-                  body: 'Recibe pagos directos de tus clientes en efectivo, transferencia inmediata o liquidación garantizada a tu banco o cooperativa nacional.',
-                },
-              ].map((item, idx) => {
-                const isOpen = openReqIdx === idx;
-                return (
-                  <div
-                    key={item.title}
-                    className="rounded-2xl bg-white border border-black/10 overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenReqIdx(isOpen ? -1 : idx)}
-                      className="w-full min-h-[54px] px-5 py-3.5 flex items-center justify-between gap-3 text-left font-extrabold text-sm text-[#09090B] cursor-pointer"
-                    >
-                      <span>{item.title}</span>
-                      <ChevronDown
-                        className={`w-4 h-4 shrink-0 transition-transform ${
-                          isOpen ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <div className="px-5 pb-4 text-xs sm:text-sm text-[#52525B] leading-relaxed border-t border-zinc-100 pt-3">
-                        {item.body}
-                      </div>
-                    )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[
+              {
+                title: '4 Fuentes de Ingreso en 1 Cuenta',
+                desc: 'Activa simultáneamente Viajes, Mandaditos, Fletes o Renta según tu moto, auto, pickup o camión para eliminar tiempos muertos.',
+                icon: TrendingUp,
+              },
+              {
+                title: 'Billetera Dual con Saldo de Retiro',
+                desc: 'Separamos tu Saldo de Recargas (para efectivo) de tu Saldo de Retiro 100% transferible a tu banco cuando te pagan con Billetera.',
+                icon: Landmark,
+              },
+              {
+                title: 'Anfitrión GoBee Renta (20% Abono)',
+                desc: 'Pon tu auto, camioneta 4x4 o maquinaria a producir por horas o días con garantía, código PIN y bloqueo automático de calendario.',
+                icon: KeyRound,
+              },
+              {
+                title: 'Retornos Pagados (Backhaul)',
+                desc: 'En carga pesada y volquetas conectamos despachos de obra y canteras para que no regreses vacío.',
+                icon: Truck,
+              },
+              {
+                title: 'Cabina Inteligente por Voz',
+                desc: 'Alertas habladas en español ("Tienes una solicitud de viaje", "El pago es exitoso") y navegación integrada.',
+                icon: Radio,
+              },
+              {
+                title: 'Pasajeros Verificados & SOS 24/7',
+                desc: 'Todos los clientes se registran con nombre y WhatsApp verificado, con monitoreo activo y respaldo Grupo SARA.',
+                icon: ShieldCheck,
+              },
+            ].map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <div
+                  key={feat.title}
+                  className="rounded-3xl bg-[#111827] border border-white/10 p-6 space-y-3"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-[#FDBE3B]/15 border border-[#FDBE3B]/30 text-[#FDBE3B] flex items-center justify-center">
+                    <Icon className="w-6 h-6" />
                   </div>
-                );
-              })}
-            </div>
+                  <h3 className="font-display text-lg font-extrabold text-white">{feat.title}</h3>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{feat.desc}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
       {/* ===================================================================== */}
-      {/* 6. RENTA VEHICULAR P2P + GOBEE EMPRESAS Y CONSTRUCTORAS               */}
+      {/* 5. INSTALACIÓN DUAL PWA (0 MB DE TIENDA)                              */}
       {/* ===================================================================== */}
-      <section id="empresas" className="py-16 sm:py-20 bg-white border-b border-zinc-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Bloque A: Propietarios Renta */}
-          <div className="rounded-3xl bg-[#F4F4F5] border border-black/10 p-7 sm:p-9 flex flex-col justify-between space-y-6">
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-black/10 text-xs font-extrabold text-[#92400E]">
-                <KeyRound className="w-3.5 h-3.5" /> Anfitriones GoBee Renta
-              </span>
-              <h3 className="font-display text-2xl sm:text-3xl font-black text-[#09090B]">
-                Pon tu auto, 4x4 o maquinaria a producir cuando no la uses.
-              </h3>
-              <p className="text-sm sm:text-base text-[#52525B] leading-relaxed">
-                Publica tu unidad por horas o días con cuatro candados de protección que ninguna red informal ofrece:
-              </p>
-
-              <ul className="space-y-2.5 pt-2 text-sm text-[#09090B]">
-                {[
-                  'Abono obligatorio del 20% al reservar + depósito de garantía.',
-                  'Entrega y devolución validadas con Código PIN único.',
-                  'Ubicación exacta privada en el mapa hasta confirmar el abono.',
-                  'Bloqueo automático de calendario para evitar cruces de horarios.',
-                ].map((pt) => (
-                  <li key={pt} className="flex items-start gap-2.5 font-medium">
-                    <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-                    <span>{pt}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <Link
-                href="/modulos/fletes/auth?rol=conductor"
-                className="min-h-[48px] px-5 rounded-xl bg-black hover:bg-[#111827] text-white text-sm font-extrabold inline-flex items-center gap-2 transition-colors"
-              >
-                <span>Publicar mi vehículo</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/modulos/fletes?tab=renta"
-                className="min-h-[48px] px-5 rounded-xl bg-white hover:bg-zinc-100 text-[#09090B] border border-black/15 text-sm font-bold inline-flex items-center"
-              >
-                Ver catálogo en renta
-              </Link>
-            </div>
-          </div>
-
-          {/* Bloque B: GoBee Empresas & Obra Civil */}
-          <div className="rounded-3xl bg-[#09090B] text-white p-7 sm:p-9 flex flex-col justify-between space-y-6">
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B] text-[#111827] text-xs font-black uppercase">
-                <Building2 className="w-3.5 h-3.5" /> GoBee Empresas & Obra Civil
-              </span>
-              <h3 className="font-display text-2xl sm:text-3xl font-black text-white">
-                Logística corporativa diseñada para el SRI, el MTOP y la construcción.
-              </h3>
-              <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-                Superamos cualquier app tradicional integrando transporte de personal, compras de materiales y carga pesada bajo un mismo centro de costos:
-              </p>
-
-              <ul className="space-y-2.5 pt-2 text-sm text-zinc-100">
-                {[
-                  'Facturación Electrónica SRI 100% deducible + Guías de Remisión.',
-                  'Control de pesos por eje MTOP (2DB 18T, Volqueta V3A 14m³, 3S3 51T).',
-                  'Optimización Backhaul (-25% a -35% combinando desalojo y cantera).',
-                  'Integración nativa con SARA-CONSTRUCTORA y SARA-MARKETPLACE.',
-                ].map((pt) => (
-                  <li key={pt} className="flex items-start gap-2.5 font-medium">
-                    <Check className="w-4 h-4 text-[#FDBE3B] shrink-0 mt-0.5" />
-                    <span>{pt}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <Link
-                href="/modulos/fletes?tab=fletes"
-                className="min-h-[48px] px-5 rounded-xl bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black inline-flex items-center gap-2 transition-colors"
-              >
-                <span>Despachar carga corporativa</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/modulos/compras"
-                className="min-h-[48px] px-5 rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/15 text-sm font-bold inline-flex items-center"
-              >
-                Ir a SARA Marketplace
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===================================================================== */}
-      {/* 7. INSTALACIÓN DUAL PWA / QR (0 MB DE TIENDA · CLIENTE & CONDUCTOR)   */}
-      {/* ===================================================================== */}
-      <section className="py-16 bg-[#F4F4F5]">
+      <section className="py-16 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="space-y-2">
             <h2 className="font-display text-2xl sm:text-3xl font-black text-[#09090B]">
               Lleva GoBee en tu pantalla de inicio — 0 MB de tienda
             </h2>
             <p className="text-sm text-[#52525B]">
-              Instala la Super-App Web Progresiva en 1 toque en Android o iPhone, sin ocupar memoria de tu teléfono.
+              Instala cualquiera de las dos aplicaciones web progresivas en 1 toque en Android o iPhone.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* App Cliente */}
-            <div className="rounded-2xl bg-white border border-black/10 p-6 flex items-center justify-between gap-5 shadow-2xs">
+            <div className="rounded-2xl bg-[#F4F4F5] border border-black/10 p-6 flex items-center justify-between gap-5">
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2">
-                  <span className="w-9 h-9 rounded-xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center font-black">
-                    <Navigation className="w-4 h-4 fill-[#111827]" />
-                  </span>
+                <div className="inline-flex items-center gap-2.5">
+                  <GobeeHexLogo size="sm" />
                   <span className="font-display text-lg font-black text-[#09090B]">
-                    App GoBee Cliente
+                    App GoBee Pasajero
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-[#52525B]">
-                  Pide viajes, mandaditos, fletes y alquila vehículos con GPS directo desde tu pantalla principal.
+                  Pide viajes, mandaditos, fletes y usa tu billetera con bonos desde tu pantalla principal.
                 </p>
                 <button
                   type="button"
@@ -1646,21 +1039,20 @@ export default function GobeeLandingPortal({
                   className="min-h-[46px] px-4 rounded-xl bg-black hover:bg-[#111827] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#FDBE3B]" />
-                  <span>Instalar / Abrir App Cliente</span>
+                  <span>Instalar / Abrir GoBee Pasajero</span>
                 </button>
               </div>
-              <div className="hidden sm:flex w-24 h-24 rounded-2xl bg-[#F4F4F5] border border-black/10 flex-col items-center justify-center shrink-0 p-2 text-center">
+              <div className="hidden sm:flex w-24 h-24 rounded-2xl bg-white border border-black/10 flex-col items-center justify-center shrink-0 p-2 text-center">
                 <QrCode className="w-12 h-12 text-[#09090B]" />
                 <span className="text-[10px] font-mono font-bold text-[#52525B] mt-1">
-                  /modulos/fletes
+                  Pasajero
                 </span>
               </div>
             </div>
 
-            {/* App Conductor */}
-            <div className="rounded-2xl bg-white border border-black/10 p-6 flex items-center justify-between gap-5 shadow-2xs">
+            <div className="rounded-2xl bg-[#F4F4F5] border border-black/10 p-6 flex items-center justify-between gap-5">
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2">
+                <div className="inline-flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-[#111827] text-[#FDBE3B] flex items-center justify-center font-black">
                     <Truck className="w-4 h-4" />
                   </span>
@@ -1669,7 +1061,7 @@ export default function GobeeLandingPortal({
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-[#52525B]">
-                  Cabina con radar de solicitudes por voz, navegación giro a giro y confirmación instantánea de pagos.
+                  Cabina con radar por voz, navegación y billetera dual con retiro a tu banco.
                 </p>
                 <button
                   type="button"
@@ -1677,13 +1069,13 @@ export default function GobeeLandingPortal({
                   className="min-h-[46px] px-4 rounded-xl bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4" />
-                  <span>Instalar / Abrir Cabina Socio</span>
+                  <span>Instalar / Abrir GoBee Conductor</span>
                 </button>
               </div>
-              <div className="hidden sm:flex w-24 h-24 rounded-2xl bg-[#F4F4F5] border border-black/10 flex-col items-center justify-center shrink-0 p-2 text-center">
+              <div className="hidden sm:flex w-24 h-24 rounded-2xl bg-white border border-black/10 flex-col items-center justify-center shrink-0 p-2 text-center">
                 <QrCode className="w-12 h-12 text-[#09090B]" />
                 <span className="text-[10px] font-mono font-bold text-[#52525B] mt-1">
-                  Cabina Socio
+                  Conductor
                 </span>
               </div>
             </div>
@@ -1691,59 +1083,14 @@ export default function GobeeLandingPortal({
         </div>
       </section>
 
-      {/* ===================================================================== */}
-      {/* FOOTER EJECUTIVO GOBEE · GRUPO SARA                                   */}
-      {/* ===================================================================== */}
-      <footer className="bg-black text-zinc-400 py-12 border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-white font-display font-black text-lg">
-              <span>
-                Go<span className="text-[#FDBE3B]">Bee</span>
-              </span>
-              <span className="text-xs font-sans font-normal text-zinc-400">
-                · Un servicio de GRUPO SARA
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500">
-              Movilidad urbana, encomiendas, carga pesada MTOP y renta vehicular en las 24 provincias del Ecuador.
-            </p>
-          </div>
+      <GobeePublicFooter />
 
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-zinc-300">
-            <Link href="/" className="hover:text-[#FDBE3B] transition-colors">
-              Ecosistema Grupo SARA
-            </Link>
-            <Link href="/modulos/fletes" className="hover:text-[#FDBE3B] transition-colors">
-              Mapa Operativo
-            </Link>
-            <Link
-              href="/modulos/fletes/auth?rol=conductor"
-              className="hover:text-[#FDBE3B] transition-colors"
-            >
-              Portal Conductores
-            </Link>
-            <Link href="/privacidad" className="hover:text-[#FDBE3B] transition-colors">
-              Privacidad
-            </Link>
-          </div>
-        </div>
-      </footer>
-
-      {/* Drawer de Billetera Digital GoBee y Promociones */}
-      <GobeeClientWalletDrawer
-        isOpen={walletDrawerOpen}
-        initialRechargeUSD={walletSuggestedAmt}
-        onClose={() => setWalletDrawerOpen(false)}
-      />
-
-      {/* Modal Guía Visual 2 Pasos para iOS Safari */}
       {iosGuideModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white text-[#09090B] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-black">
-                Instalar GoBee {iosGuideModal === 'conductor' ? 'Conductor' : 'Cliente'} en iPhone
+                Instalar GoBee {iosGuideModal === 'conductor' ? 'Conductor' : 'Pasajero'} en iPhone
               </h3>
               <button
                 type="button"
@@ -1755,11 +1102,11 @@ export default function GobeeLandingPortal({
             </div>
             <ol className="space-y-3 text-sm text-[#52525B]">
               <li className="p-3 rounded-xl bg-[#F4F4F5] font-medium">
-                <strong className="text-[#09090B]">Paso 1:</strong> Abre la cabina pulsando el botón de abajo y toca el ícono <strong>Compartir</strong> en la barra de Safari.
+                <strong className="text-[#09090B]">Paso 1:</strong> Abre la cabina pulsando abajo y toca <strong>Compartir</strong> en Safari.
               </li>
               <li className="p-3 rounded-xl bg-[#F4F4F5] font-medium">
-                <strong className="text-[#09090B]">Paso 2:</strong> Selecciona{' '}
-                <strong>«Agregar a pantalla de inicio»</strong> para tener acceso directo en 1 toque.
+                <strong className="text-[#09090B]">Paso 2:</strong> Elige{' '}
+                <strong>«Agregar a pantalla de inicio»</strong>.
               </li>
             </ol>
             <Link
