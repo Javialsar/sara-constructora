@@ -65,6 +65,12 @@ export interface RentaVoucherData {
 
 interface GobeeRentaFlowProps {
   defaultCity?: string;
+  initialModoDuracion?: 'DIAS' | 'HORAS';
+  initialFechaInicio?: string;
+  initialFechaFin?: string;
+  initialHoras?: number;
+  initialConChofer?: boolean;
+  autoSearchOnMount?: boolean;
   clientName?: string;
   clientPhone?: string;
   onFocusPickupOnMap: (lat: number, lng: number, label: string) => void;
@@ -81,6 +87,12 @@ function toDateInputValue(date: Date): string {
 
 export default function GobeeRentaFlow({
   defaultCity = 'Loja',
+  initialModoDuracion,
+  initialFechaInicio,
+  initialFechaFin,
+  initialHoras,
+  initialConChofer,
+  autoSearchOnMount = false,
   clientName = 'Cliente GoBee',
   clientPhone = '',
   onFocusPickupOnMap,
@@ -90,11 +102,11 @@ export default function GobeeRentaFlow({
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [ciudad, setCiudad] = useState(defaultCity || 'Loja');
-  const [modoDuracion, setModoDuracion] = useState<'DIAS' | 'HORAS'>('DIAS');
-  const [fechaInicio, setFechaInicio] = useState(todayStr);
-  const [fechaFin, setFechaFin] = useState(tomorrowStr);
-  const [horasSeleccionadas, setHorasSeleccionadas] = useState<number>(4);
-  const [conChofer, setConChofer] = useState<boolean>(false);
+  const [modoDuracion, setModoDuracion] = useState<'DIAS' | 'HORAS'>(initialModoDuracion || 'DIAS');
+  const [fechaInicio, setFechaInicio] = useState(initialFechaInicio || todayStr);
+  const [fechaFin, setFechaFin] = useState(initialFechaFin || tomorrowStr);
+  const [horasSeleccionadas, setHorasSeleccionadas] = useState<number>(initialHoras || 4);
+  const [conChofer, setConChofer] = useState<boolean>(Boolean(initialConChofer));
 
   const [vehicles, setVehicles] = useState<RentaVehicleItem[]>([]);
   const [loadingVehicles, setLoadingVehicles] = useState(false);
@@ -180,6 +192,13 @@ export default function GobeeRentaFlow({
       setLoadingVehicles(false);
     }
   };
+
+  useEffect(() => {
+    if (autoSearchOnMount) {
+      handleSearchVehicles();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSearchOnMount]);
 
   const handleFinalizeAfterDeposit = async (paymentRef: string) => {
     if (!selectedVehicle || !pricing) return;

@@ -120,7 +120,7 @@ export default function EcosystemMatrix({ onOpenCheckout, onOpenQuoteModal, init
       desc: 'GoBee · Un servicio de Grupo Sara. Pide GoBee Go (urbano), GoBee XL (SUV/doble cabina), GoBee Express (moto/envíos) o GoBee Cargo (fletes y materiales de obra) con rastreo GPS 24/7.',
       logoUrl: logos.fletes,
       iconFallback: Truck,
-      href: '/modulos/fletes',
+      href: '/gobee',
       accentColor: 'from-amber-400 to-amber-600',
       badge: 'By Grupo Sara',
       stats: 'Go · XL · Express · Cargo',

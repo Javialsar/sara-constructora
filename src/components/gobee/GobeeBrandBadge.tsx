@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Navigation } from 'lucide-react';
+import { GobeeHexLogo } from './GobeeHexLogo';
 
 export interface GobeeBrandBadgeProps {
   role: 'Cliente' | 'Conductor';
@@ -19,9 +19,7 @@ export function GobeeBrandBadge({ role, theme = 'dark' }: GobeeBrandBadgeProps) 
           : 'bg-slate-950/70 border border-slate-800/90'
       }`}
     >
-      <div className="w-8 h-8 rounded-xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shadow-sm shrink-0">
-        <Navigation className="w-4 h-4 fill-[#111827]" />
-      </div>
+      <GobeeHexLogo size="sm" />
       <div className="leading-tight min-w-0">
         <div className="flex items-center gap-1.5">
           <span

@@ -38,11 +38,12 @@ interface Driver {
 import AnalyticsDashboard from '@/components/admin/fletes/AnalyticsDashboard';
 import GlobalMap from '@/components/admin/fletes/GlobalMap';
 import PlanManager from '@/components/admin/fletes/PlanManager';
+import AdminGobeeTreasuryPanel from '@/components/admin/fletes/AdminGobeeTreasuryPanel';
 import { getFletesConductores, updateConductorStatus, rechargeConductorWallet } from '@/lib/fletes-data';
 
 
 export default function AdminFletes() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'mapa' | 'vehiculos' | 'recargas' | 'planes'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'mapa' | 'vehiculos' | 'recargas' | 'retiros' | 'planes'>('dashboard');
 
   React.useEffect(() => {
     getFletesConductores().then(data => {
@@ -264,11 +265,15 @@ export default function AdminFletes() {
         <button onClick={() => setActiveTab('planes')} className={`pb-3 px-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap ${activeTab === 'planes' ? 'border-purple-500 text-purple-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
           <div className="flex items-center"><ShieldCheck className="w-4 h-4 mr-2" /> Planes y Tarifas</div>
         </button>
+        <button onClick={() => setActiveTab('retiros')} className={`pb-3 px-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap ${activeTab === 'retiros' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+          <div className="flex items-center"><Receipt className="w-4 h-4 mr-2" /> Retiros & Tesorería GoBee</div>
+        </button>
       </div>
 
       {activeTab === 'dashboard' && <AnalyticsDashboard />}
       {activeTab === 'mapa' && <GlobalMap />}
       {activeTab === 'planes' && <PlanManager />}
+      {activeTab === 'retiros' && <AdminGobeeTreasuryPanel onToast={showToast} />}
 
       {activeTab === 'vehiculos' && (
         <>

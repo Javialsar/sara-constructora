@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase-server';
+import { grantWelcomeFreeRideBonusServerOnly } from '@/app/actions/gobeeEcosystemWalletActions';
 
 export async function POST(req: NextRequest) {
   try {
@@ -103,8 +104,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Si es un nuevo cliente, acreditar automáticamente su 1er Viaje Gratis ($2.50 USD) y notificación
+    if (userRole !== 'transportista' && authData.user?.id) {
+      await grantWelcomeFreeRideBonusServerOnly({
+        userId: authData.user.id,
+        email: cleanEmail,
+        fullName: cleanNombre,
+      });
+    }
+
     return NextResponse.json({
       success: true,
+      welcomeBonusUSD: userRole !== 'transportista' ? 2.5 : 0,
       user: {
         id: authData.user?.id,
         email: authData.user?.email,

@@ -1,10 +1,11 @@
 "use client"
 import { useState, useEffect } from "react"
 import Link from "next/link"
-import { Sparkles, ArrowRight, ShieldCheck } from "lucide-react"
+import { Sparkles, ArrowRight, ShieldCheck, Gift } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import { getLogosEmpresa, DEFAULT_LOGOS_EMPRESA, LogosEmpresa } from "@/lib/services/logosService"
 import { createClient } from "@/lib/supabase/client"
+import { GobeeHexLogo } from "@/components/gobee/GobeeHexLogo"
 
 interface HeroProps {
   onOpenCheckout?: (item: { title: string; amount: number; badgeText: string; isSubscription?: boolean }) => void
@@ -146,7 +147,7 @@ export default function Hero({ onOpenCheckout, onOpenQuoteModal, initialLogos }:
       glowColor: "from-[#FDBE3B]/35 via-amber-500/15 to-transparent",
       badgeColor: "bg-[#FDBE3B]/15 text-[#FDBE3B] border-[#FDBE3B]/40",
       label: "GOBEE · UN SERVICIO DE GRUPO SARA",
-      href: "/modulos/fletes"
+      href: "/gobee"
     },
     {
       id: "talento",
@@ -331,25 +332,52 @@ export default function Hero({ onOpenCheckout, onOpenQuoteModal, initialLogos }:
                 {/* Resplandor ambiental suave difuso detrás del logotipo */}
                 <div className={`absolute w-72 h-72 sm:w-96 sm:h-96 rounded-full bg-gradient-to-tr ${currentSlide.glowColor} blur-3xl opacity-70 pointer-events-none`} />
 
-                {/* Logotipo oficial 3D transparente flotando libremente o Emblema GoBee */}
+                {/* Logotipo oficial 3D transparente flotando libremente o Emblema Panal GoBee */}
                 {currentSlide.id === "fletes" ? (
-                  <div className="relative z-10 flex flex-col items-center justify-center text-center p-8 rounded-[36px] bg-gradient-to-b from-[#111827]/95 to-[#0F172A]/95 border-2 border-[#FDBE3B]/60 shadow-[0_24px_60px_rgba(253,190,59,0.22)] w-full max-w-md hover:scale-[1.02] transition-transform duration-500">
-                    <div className="w-24 h-24 rounded-3xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shadow-xl shadow-amber-500/30 mb-5">
-                      <svg viewBox="0 0 24 24" className="w-12 h-12 fill-current" aria-hidden="true">
-                        <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" />
-                      </svg>
+                  <div className="relative z-10 flex flex-col items-center justify-center text-center p-8 rounded-[36px] bg-gradient-to-b from-[#0D1322]/98 via-[#0B111E]/98 to-[#070B14]/98 border-2 border-[#FDBE3B]/65 shadow-[0_28px_75px_rgba(253,190,59,0.26)] w-full max-w-md hover:scale-[1.02] transition-transform duration-500 overflow-hidden">
+                    {/* Malla sutil de Panal de Abejas en bajo relieve */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 400 320"
+                      className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.14]"
+                    >
+                      <defs>
+                        <pattern id="heroHoneycomb" width="46" height="80" patternUnits="userSpaceOnUse" patternTransform="scale(0.85)">
+                          <path
+                            d="M23 0L46 13.3V39.9L23 53.2L0 39.9V13.3L23 0ZM23 53.2V80M0 39.9L-23 53.2M46 39.9L69 53.2"
+                            fill="none"
+                            stroke="#FDBE3B"
+                            strokeWidth="1.5"
+                          />
+                        </pattern>
+                      </defs>
+                      <rect width="400" height="320" fill="url(#heroHoneycomb)" />
+                    </svg>
+                    <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-56 h-56 rounded-full bg-[#FDBE3B]/20 blur-3xl" />
+
+                    {/* Isotipo Hexagonal Panal 3D */}
+                    <div className="relative z-10 mb-4">
+                      <GobeeHexLogo size="hero" />
                     </div>
-                    <span className="font-display text-6xl sm:text-7xl font-black tracking-tight text-white">
+
+                    <span className="relative z-10 font-display text-6xl sm:text-7xl font-black tracking-tight text-white drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
                       Go<span className="text-[#FDBE3B]">Bee</span>
                     </span>
-                    <span className="mt-2 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
+                    <span className="relative z-10 mt-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
                       Un servicio de Grupo Sara
                     </span>
-                    <div className="mt-6 grid grid-cols-2 gap-2 w-full">
+
+                    {/* Pill motivacional: 1er Viaje Gratis + Billetera */}
+                    <div className="relative z-10 mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FDBE3B] text-[#111827] text-[11px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/25">
+                      <Gift className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Regístrate · 1er Viaje Gratis</span>
+                    </div>
+
+                    <div className="relative z-10 mt-5 grid grid-cols-2 gap-2 w-full">
                       {["GoBee Go", "GoBee XL", "GoBee Express", "GoBee Cargo"].map((cat) => (
                         <span
                           key={cat}
-                          className="px-3 py-2 rounded-xl bg-white/[0.05] border border-[#FDBE3B]/25 text-xs font-extrabold text-[#FDBE3B]"
+                          className="px-3 py-2 rounded-xl bg-slate-950/70 backdrop-blur-xs border border-[#FDBE3B]/30 text-xs font-extrabold text-[#FDBE3B] hover:bg-[#FDBE3B]/15 transition-colors"
                         >
                           {cat}
                         </span>

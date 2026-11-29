@@ -9,9 +9,17 @@ import {
   QrCode,
   Star,
   ChevronRight,
-  ShieldCheck
+  ShieldCheck,
+  Wallet,
+  Gift,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import { SaraFletesRealtimeService } from '@/lib/services/saraFletesRealtimeService';
+import {
+  getClientGobeeWalletAction,
+  payTripWithGobeeWalletAction
+} from '@/app/actions/gobeeEcosystemWalletActions';
 
 export interface DriverToRate {
   fleteId: string;
@@ -33,6 +41,7 @@ export interface SaraDriverRatingModalProps {
   } | null;
   onClose: () => void;
   onOpenPaymentGateway: (method?: 'tarjeta' | 'transferencia') => void;
+  onOpenClientWallet?: () => void;
   onRatingSubmitted: (msg: string) => void;
 }
 
@@ -42,10 +51,17 @@ export function SaraDriverRatingModal({
   paymentDetails,
   onClose,
   onOpenPaymentGateway,
+  onOpenClientWallet,
   onRatingSubmitted
 }: SaraDriverRatingModalProps) {
   const [step, setStep] = useState<'pago' | 'calificacion'>('pago');
-  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia'>('efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<'billetera' | 'efectivo' | 'tarjeta' | 'transferencia'>('efectivo');
+  const [walletTotalUSD, setWalletTotalUSD] = useState<number>(0);
+  const [walletBonoUSD, setWalletBonoUSD] = useState<number>(0);
+  const [walletAuth, setWalletAuth] = useState<boolean>(false);
+  const [walletPaying, setWalletPaying] = useState<boolean>(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const [walletRef, setWalletRef] = useState<string | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
   const [hoverStars, setHoverStars] = useState(0);
   const [selectedRatingTags, setSelectedRatingTags] = useState<string[]>(['⚡ Puntualidad', '🤝 Trato muy profesional']);
@@ -54,18 +70,34 @@ export function SaraDriverRatingModal({
 
   const paymentDispatchedRef = useRef(false);
 
-  // Reiniciar el asistente cada vez que se abre un nuevo viaje por pagar
+  // Reiniciar el asistente cada vez que se abre un nuevo viaje por pagar y consultar saldo GoBee
   useEffect(() => {
     if (isOpen && driverToRate) {
       setStep(paymentDetails ? 'calificacion' : 'pago');
       setPaymentMethod('efectivo');
       setRatingStars(5);
       setRatingComment('');
+      setWalletError(null);
+      setWalletRef(null);
       paymentDispatchedRef.current = false;
+
+      getClientGobeeWalletAction()
+        .then((w) => {
+          setWalletAuth(w.authenticated);
+          setWalletTotalUSD(w.totalDisponibleUSD);
+          setWalletBonoUSD(w.saldoBonoUSD);
+          if (w.authenticated && w.totalDisponibleUSD >= driverToRate.price) {
+            setPaymentMethod('billetera');
+          }
+        })
+        .catch(() => {});
     }
   }, [isOpen, driverToRate?.fleteId]);
 
-  const dispatchPaymentToDriver = (methodUsed: 'efectivo' | 'tarjeta' | 'transferencia', withRating: boolean) => {
+  const dispatchPaymentToDriver = (
+    methodUsed: 'billetera' | 'efectivo' | 'tarjeta' | 'transferencia',
+    withRating: boolean
+  ) => {
     if (!driverToRate) return;
 
     SaraFletesRealtimeService.emit({
@@ -112,13 +144,39 @@ export function SaraDriverRatingModal({
   if (!isOpen || !driverToRate) return null;
 
   const metodoTexto =
-    paymentMethod === 'efectivo'
+    paymentMethod === 'billetera'
+      ? 'Billetera Digital GoBee'
+      : paymentMethod === 'efectivo'
       ? 'Efectivo'
       : paymentMethod === 'tarjeta'
       ? paymentDetails?.methodName || 'Tarjeta Digital'
       : paymentDetails?.methodName || 'Transferencia Bancaria';
 
-  const handleConfirmPaymentStep = () => {
+  const handleConfirmPaymentStep = async () => {
+    setWalletError(null);
+
+    if (paymentMethod === 'billetera') {
+      setWalletPaying(true);
+      const res = await payTripWithGobeeWalletAction({
+        fleteId: driverToRate.fleteId,
+        amountUSD: driverToRate.price,
+        driverPlate: driverToRate.plate,
+        driverName: driverToRate.driverName,
+      });
+      setWalletPaying(false);
+
+      if (!res.success) {
+        setWalletError(res.error || 'No se pudo completar el pago con Billetera GoBee.');
+        return;
+      }
+
+      setWalletRef(res.reference);
+      setWalletTotalUSD(res.nuevoSaldoClienteTotalUSD);
+      dispatchPaymentToDriver('billetera', false);
+      setStep('calificacion');
+      return;
+    }
+
     if (paymentMethod === 'efectivo') {
       dispatchPaymentToDriver('efectivo', false);
       setStep('calificacion');
@@ -227,7 +285,7 @@ export function SaraDriverRatingModal({
               </div>
             </div>
 
-            {/* 3 Métodos de Pago */}
+            {/* Billetera GoBee Destacada + 3 Métodos de Pago */}
             <div className="space-y-2 text-left">
               <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center justify-between">
                 <span>Elige tu método de pago</span>
@@ -235,6 +293,58 @@ export function SaraDriverRatingModal({
                   <ShieldCheck className="w-3 h-3" /> 100% Seguro
                 </span>
               </label>
+
+              {/* Opción Estrella: Billetera Digital GoBee (Saldo + Bono Viaje Gratis) */}
+              <div
+                onClick={() => setPaymentMethod('billetera')}
+                className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                  paymentMethod === 'billetera'
+                    ? 'bg-[#FDBE3B]/18 border-[#FDBE3B] text-white shadow-md'
+                    : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white flex items-center gap-1.5">
+                      <span>Billetera GoBee</span>
+                      {walletBonoUSD > 0 && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-black">
+                          <Gift className="w-2.5 h-2.5 inline mr-0.5" />
+                          Bono ${walletBonoUSD.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-300">
+                      {walletAuth
+                        ? `Saldo disponible: $${walletTotalUSD.toFixed(2)} USD`
+                        : 'Inicia sesión para usar tu viaje gratis'}
+                    </div>
+                  </div>
+                </div>
+
+                {onOpenClientWallet && walletTotalUSD < driverToRate.price && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenClientWallet();
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#FDBE3B] text-[#111827] text-[10px] font-black shrink-0 cursor-pointer"
+                  >
+                    + Recargar
+                  </button>
+                )}
+              </div>
+
+              {walletError && (
+                <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{walletError}</span>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 <button
@@ -290,10 +400,25 @@ export function SaraDriverRatingModal({
             {/* Botón Principal del Paso 1 */}
             <button
               type="button"
+              disabled={walletPaying}
               onClick={handleConfirmPaymentStep}
-              className="w-full min-h-[48px] py-3.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-2xl text-sm transition-all shadow-lg shadow-emerald-500/20 active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+              className={`w-full min-h-[48px] py-3.5 px-4 font-black rounded-2xl text-sm transition-all shadow-lg active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${
+                paymentMethod === 'billetera'
+                  ? 'bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] shadow-amber-500/20'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+              }`}
             >
-              {paymentMethod === 'efectivo' ? (
+              {walletPaying ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Descontando Billetera y acreditando al conductor...</span>
+                </>
+              ) : paymentMethod === 'billetera' ? (
+                <>
+                  <Wallet className="w-5 h-5" />
+                  <span>Pagar en 1 toque con Billetera · ${driverToRate.price.toFixed(2)}</span>
+                </>
+              ) : paymentMethod === 'efectivo' ? (
                 <>
                   <CheckCircle2 className="w-5 h-5" />
                   <span>Confirmar Pago en Efectivo · ${driverToRate.price.toFixed(2)}</span>

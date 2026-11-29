@@ -1,20 +1,30 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
-  Mail,
-  Lock,
-  User,
-  ChevronRight,
   AlertCircle,
-  Phone,
+  ArrowLeft,
+  ArrowRight,
+  Car,
+  ChevronRight,
+  Compass,
   Eye,
   EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  MoonStar,
   Navigation,
-  Truck,
+  Phone,
   Radio,
-  Wallet,
   ShieldCheck,
+  Sparkles,
+  Sun,
+  Sunrise,
+  Truck,
+  User,
+  Wallet,
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -23,22 +33,86 @@ import {
   isTransportistaFromMetadata,
   resolveInitialAuthRole,
   resolvePostAuthRedirect,
+  setStoredFletesPerfil,
 } from '@/lib/fletes/profilePreference';
 import { GOBEE_BRAND } from '@/lib/gobee/gobeeTypes';
+import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
 
 const AUTOFILL_DARK_CLASS =
   '[&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#090f1d] [&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc] [&:-webkit-autofill]:caret-white';
 
+type TimePeriod = 'morning' | 'afternoon' | 'night';
+
+interface GreetingTheme {
+  period: TimePeriod;
+  badge: string;
+  clientTitle: string;
+  driverTitle: string;
+  clientSub: string;
+  driverSub: string;
+  topGlow: string;
+  bottomGlow: string;
+}
+
+function getGreetingByHour(hour: number): GreetingTheme {
+  if (hour >= 5 && hour < 12) {
+    return {
+      period: 'morning',
+      badge: 'BUENOS DÍAS · ECUADOR',
+      clientTitle: '¡Buenos días! ¿A dónde arrancamos hoy?',
+      driverTitle: '¡Buenos días, socio! Ruta activa para facturar.',
+      clientSub: 'Inicia sesión o regístrate en segundos para pedir viajes, mandaditos, fletes o renta.',
+      driverSub: 'Conéctate a tu cabina para recibir viajes, encomiendas y fletes cercanos.',
+      topGlow: 'bg-[#FDBE3B]/25',
+      bottomGlow: 'bg-amber-500/15',
+    };
+  }
+  if (hour >= 12 && hour < 18) {
+    return {
+      period: 'afternoon',
+      badge: 'BUENAS TARDES · RUTA EN VIVO',
+      clientTitle: '¡Buenas tardes! Tu ciudad en movimiento.',
+      driverTitle: '¡Buenas tardes! Alta demanda en tu zona.',
+      clientSub: 'Tarifa clara en dólares, placa verificada y seguimiento GPS en tiempo real.',
+      driverSub: 'Alterna entre viajes, mandaditos y fletes sin tiempos muertos.',
+      topGlow: 'bg-amber-500/22',
+      bottomGlow: 'bg-emerald-500/14',
+    };
+  }
+  return {
+    period: 'night',
+    badge: 'BUENAS NOCHES · MONITOREO SOS 24/7',
+    clientTitle: '¡Buenas noches! Viaja seguro y monitoreado.',
+    driverTitle: '¡Buenas noches! Radar GPS y SOS 24/7 activos.',
+    clientSub: 'Comparte tu ruta en vivo por WhatsApp y viaja con conductores verificados.',
+    driverSub: 'Recibe solicitudes verificadas con alerta de voz y cobro directo garantizado.',
+    topGlow: 'bg-[#FDBE3B]/18',
+    bottomGlow: 'bg-sky-500/15',
+  };
+}
+
 function GobeeAuthForm() {
   const searchParams = useSearchParams();
   const rolQuery = searchParams.get('rol');
+  const modoQuery = searchParams.get('modo');
   const redirectToQuery = searchParams.get('redirectTo');
+  const switchAccount = searchParams.get('switchAccount') === '1';
 
   const initialRole = resolveInitialAuthRole(rolQuery);
 
-  const [isLogin, setIsLogin] = useState(true);
+  const [isLogin, setIsLogin] = useState(modoQuery !== 'registro');
   const [userRoleOverride, setUserRoleOverride] = useState<FletesAuthRole | null>(null);
   const userRole: FletesAuthRole = userRoleOverride ?? initialRole;
+
+  // Reloj y saludo contextual del dispositivo
+  const [currentHour, setCurrentHour] = useState<number>(12);
+  const [clockLabel, setClockLabel] = useState<string>('');
+  const [checkingExistingSession, setCheckingExistingSession] = useState(!switchAccount);
+  const [returningUserSplash, setReturningUserSplash] = useState<{
+    name: string;
+    destination: string;
+    isDriver: boolean;
+  } | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,8 +120,104 @@ function GobeeAuthForm() {
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [placa, setPlaca] = useState('');
-  const [serviciosHabilitados, setServiciosHabilitados] = useState<string[]>(['viajes', 'mandaditos', 'fletes']);
+  const [serviciosHabilitados, setServiciosHabilitados] = useState<string[]>([
+    'viajes',
+    'mandaditos',
+    'fletes',
+  ]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const supabase = createClient();
+  const isDriverMode = userRole === 'transportista';
+
+  // Sincronizar hora local del sistema para el saludo vivo
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setCurrentHour(now.getHours());
+      setClockLabel(
+        now.toLocaleTimeString('es-EC', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+      );
+    };
+    updateClock();
+    const interval = setInterval(updateClock, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const greeting = useMemo(() => getGreetingByHour(currentHour), [currentHour]);
+
+  const navigateWithFreshSession = (destination: string) => {
+    if (typeof window !== 'undefined') {
+      window.location.assign(destination);
+    }
+  };
+
+  // Reingreso Mágico: si el cliente o conductor YA tiene sesión iniciada en el celular,
+  // saludarlo por su nombre según la hora y llevarlo directo a su cabina sin pedir clave de nuevo.
+  useEffect(() => {
+    if (switchAccount) {
+      setCheckingExistingSession(false);
+      return;
+    }
+
+    let cancelled = false;
+    let redirectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (cancelled) return;
+
+        if (user) {
+          const appMeta = (user.app_metadata || {}) as Record<string, unknown>;
+          const userMeta = (user.user_metadata || {}) as Record<string, unknown>;
+          const isDriver = isTransportistaFromMetadata(appMeta, userMeta);
+          const rawName =
+            String(userMeta.full_name || userMeta.nombre || '').trim() ||
+            (user.email ? user.email.split('@')[0] : 'Bienvenido');
+          const firstName = rawName.split(' ')[0];
+          const destination = resolvePostAuthRedirect(redirectToQuery, isDriver);
+
+          setReturningUserSplash({
+            name: firstName,
+            destination,
+            isDriver,
+          });
+          setCheckingExistingSession(false);
+
+          redirectTimer = setTimeout(() => {
+            if (!cancelled) {
+              navigateWithFreshSession(destination);
+            }
+          }, 1250);
+          return;
+        }
+      } catch {
+        // Si no hay sesión válida, mostrar bienvenida interactiva de autenticación
+      } finally {
+        if (!cancelled) setCheckingExistingSession(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (redirectTimer) clearTimeout(redirectTimer);
+    };
+  }, [redirectToQuery, supabase, switchAccount]);
+
+  const handleRoleSwitch = (nextRole: FletesAuthRole) => {
+    setUserRoleOverride(nextRole);
+    setStoredFletesPerfil(nextRole === 'transportista' ? 'conductor' : 'cliente');
+    setError(null);
+  };
 
   const toggleServicioRegistro = (srv: string) => {
     setServiciosHabilitados((prev) => {
@@ -58,16 +228,10 @@ function GobeeAuthForm() {
       return [...prev, srv];
     });
   };
-  const [error, setError] = useState<string | null>(null);
 
-  const supabase = createClient();
-  const isDriverMode = userRole === 'transportista';
-
-  const navigateWithFreshSession = (destination: string) => {
-    // Navegación completa para que src/proxy.ts reciba las cookies de sesión recién emitidas
-    if (typeof window !== 'undefined') {
-      window.location.assign(destination);
-    }
+  const handleSwitchAccount = async () => {
+    await supabase.auth.signOut();
+    setReturningUserSplash(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,7 +245,13 @@ function GobeeAuthForm() {
           email: email.trim(),
           password,
         });
-        if (signInError) throw signInError;
+        if (signInError) {
+          throw new Error(
+            signInError.message === 'Invalid login credentials'
+              ? 'Correo o contraseña incorrectos. Verifica tus datos o crea tu cuenta gratis.'
+              : signInError.message
+          );
+        }
 
         const appMeta = data.user?.app_metadata as Record<string, unknown> | undefined;
         const userMeta = data.user?.user_metadata as Record<string, unknown> | undefined;
@@ -89,20 +259,19 @@ function GobeeAuthForm() {
         const explicitClientRole =
           String(appMeta?.role || userMeta?.role || '').toLowerCase() === 'cliente_fletes';
 
-        // Si el usuario ingresa desde el portal de conductor (?rol=conductor) y no está restringido como cliente_fletes,
-        // permitir acceso directo al dashboard de conductores.
         const isTransportista =
           isTransportistaFromMetadata(appMeta, userMeta) ||
           (isDriverMode && !explicitClientRole);
 
+        setStoredFletesPerfil(isTransportista ? 'conductor' : 'cliente');
         const destination = resolvePostAuthRedirect(redirectToQuery, isTransportista);
         navigateWithFreshSession(destination);
       } else {
         if (isDriverMode && (!nombre.trim() || !placa.trim())) {
-          throw new Error('Ingresa tu nombre completo y la placa del vehículo.');
+          throw new Error('Ingresa tu nombre completo y la placa de tu vehículo.');
         }
         if (!isDriverMode && !nombre.trim()) {
-          throw new Error('Ingresa tu nombre completo.');
+          throw new Error('Ingresa tu nombre completo para crear tu cuenta.');
         }
 
         const response = await fetch('/api/auth/register-fletes', {
@@ -136,6 +305,7 @@ function GobeeAuthForm() {
             signInData.user?.user_metadata as Record<string, unknown> | undefined
           ) || isDriverMode;
 
+        setStoredFletesPerfil(isTransportista ? 'conductor' : 'cliente');
         const destination = resolvePostAuthRedirect(redirectToQuery, isTransportista);
         navigateWithFreshSession(destination);
       }
@@ -146,52 +316,191 @@ function GobeeAuthForm() {
     }
   };
 
-  return (
-    <main className="relative min-h-dvh bg-[#0B1120] text-white flex items-center justify-center px-4 py-6 overflow-hidden">
-      {/* Iluminación ambiental discreta GoBee */}
-      <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#FDBE3B]/15 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-28 -left-24 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl" />
+  const PeriodIcon =
+    greeting.period === 'morning' ? Sunrise : greeting.period === 'afternoon' ? Sun : MoonStar;
 
-      <div className="relative z-10 w-full max-w-[410px] rounded-[28px] bg-slate-900/90 backdrop-blur-xl border border-slate-800/90 shadow-[0_24px_70px_rgba(0,0,0,0.6)] p-6 space-y-5">
-        {/* Identidad GoBee compacta */}
-        <div className="flex flex-col items-center text-center space-y-2.5">
-          <div className="w-14 h-14 rounded-2xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shadow-lg shadow-amber-500/25 ring-4 ring-[#FDBE3B]/15">
-            <Navigation className="w-7 h-7 fill-[#111827]" />
+  // Pantalla de Reingreso Mágico (1.25s) cuando el usuario ya tiene sesión en su teléfono
+  if (returningUserSplash) {
+    const salutation =
+      greeting.period === 'morning'
+        ? '¡Buenos días'
+        : greeting.period === 'afternoon'
+        ? '¡Buenas tardes'
+        : '¡Buenas noches';
+
+    return (
+      <main className="relative min-h-dvh bg-[#070B14] text-white flex flex-col items-center justify-center px-6 text-center overflow-hidden">
+        <div
+          className={`pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full blur-3xl ${greeting.topGlow}`}
+        />
+        <div
+          className={`pointer-events-none absolute -bottom-24 -left-24 w-80 h-80 rounded-full blur-3xl ${greeting.bottomGlow}`}
+        />
+
+        <div className="relative z-10 max-w-sm w-full space-y-6">
+          <div className="mx-auto flex justify-center">
+            <GobeeHexLogo size="lg" />
           </div>
-          <div>
-            <div className="inline-flex items-center gap-2">
-              <h1 className="text-2xl font-black tracking-tight text-white">
-                Go<span className="text-[#FDBE3B]">Bee</span>
-              </h1>
-              <span className="text-[11px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg bg-[#FDBE3B]/15 text-[#FDBE3B] border border-[#FDBE3B]/35">
-                {isDriverMode ? 'Conductor' : 'Cliente'}
-              </span>
+
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-mono font-bold text-[#FDBE3B]">
+              <PeriodIcon className="w-3.5 h-3.5" />
+              <span>{clockLabel ? `${clockLabel} · ` : ''}SESIÓN VERIFICADA</span>
             </div>
-            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed max-w-[300px] mx-auto">
-              {isDriverMode
-                ? 'Plataforma de conductores para recibir Viajes, Mandaditos, Fletes y Renta en tiempo real con rutas GPS y cobro directo.'
-                : 'Solicita Viajes, Mandaditos, Fletes de obra o Renta de vehículos con seguimiento satelital en vivo.'}
+
+            <h1 className="font-display text-3xl font-black tracking-tight text-white">
+              {salutation}, <span className="text-[#FDBE3B]">{returningUserSplash.name}!</span>
+            </h1>
+
+            <p className="text-sm text-slate-300">
+              {returningUserSplash.isDriver
+                ? 'Activando tu cabina de socio conductor y radar de viajes...'
+                : 'Conectando tu radar GPS y unidades cercanas...'}
             </p>
           </div>
-        </div>
 
-        {/* 3 beneficios clave en una sola fila compacta (sin muro de texto) */}
-        <div className="grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-xl bg-slate-950/75 border border-slate-800/80 px-2 py-2 flex flex-col items-center gap-1">
-            <Radio className="w-3.5 h-3.5 text-[#FDBE3B]" />
-            <span className="text-[10px] font-bold text-slate-300 leading-tight">Radar 24/7</span>
+          <div className="w-48 mx-auto h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full w-full bg-[#FDBE3B] animate-pulse rounded-full" />
           </div>
-          <div className="rounded-xl bg-slate-950/75 border border-slate-800/80 px-2 py-2 flex flex-col items-center gap-1">
-            <Wallet className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-[10px] font-bold text-slate-300 leading-tight">Pago Directo</span>
-          </div>
-          <div className="rounded-xl bg-slate-950/75 border border-slate-800/80 px-2 py-2 flex flex-col items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
-            <span className="text-[10px] font-bold text-slate-300 leading-tight">Viaje Seguro</span>
+
+          <div className="pt-3">
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="text-xs font-semibold text-slate-400 hover:text-white underline underline-offset-4 cursor-pointer"
+            >
+              ¿No eres {returningUserSplash.name}? Cambiar de cuenta
+            </button>
           </div>
         </div>
+      </main>
+    );
+  }
 
-        {/* Selector segmentado Iniciar Sesión / Registrarme */}
+  return (
+    <main className="relative min-h-dvh bg-[#070B14] text-white flex flex-col justify-between px-4 py-5 sm:py-8 overflow-x-hidden pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      {/* Iluminación ambiental viva dependiente de la hora actual del sistema */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -top-24 -right-20 w-80 h-80 rounded-full blur-3xl transition-colors duration-700 ${greeting.topGlow}`}
+      />
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -bottom-28 -left-20 w-80 h-80 rounded-full blur-3xl transition-colors duration-700 ${greeting.bottomGlow}`}
+      />
+
+      {/* Barra superior compacta: Volver + Reloj del sistema */}
+      <div className="relative z-10 w-full max-w-[430px] mx-auto flex items-center justify-between gap-2 pb-3">
+        <Link
+          href="/gobee?landing=1"
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
+          <span>Conoce GoBee</span>
+        </Link>
+
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
+          <PeriodIcon className="w-3.5 h-3.5" />
+          <span>{clockLabel || 'ECUADOR'}</span>
+        </div>
+      </div>
+
+      {/* Tarjeta Central Llamativa de Bienvenida + Auth Dual */}
+      <div className="relative z-10 w-full max-w-[430px] mx-auto my-auto rounded-[30px] bg-slate-900/92 backdrop-blur-xl border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.7)] p-5 sm:p-6 space-y-4">
+        {/* Cabecera Dinámica por Hora + Emblema Panal GoBee */}
+        <div className="space-y-2.5 text-center">
+          <div className="flex items-center justify-center gap-2.5">
+            <GobeeHexLogo size="md" />
+            <div className="text-left leading-none">
+              <div className="font-display text-2xl font-black tracking-tight text-white">
+                Go<span className="text-[#FDBE3B]">Bee</span>
+              </div>
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#FDBE3B]">
+                {greeting.badge}
+              </span>
+            </div>
+          </div>
+
+          {!isDriverMode && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B]/18 border border-[#FDBE3B]/45 text-[11px] font-black text-[#FDBE3B]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>🎁 Crea tu cuenta y recibe tu 1er Viaje Gratis ($2.50 USD)</span>
+            </div>
+          )}
+
+          <h1 className="font-display text-xl sm:text-2xl font-black tracking-tight text-white leading-snug pt-1">
+            {isDriverMode ? greeting.driverTitle : greeting.clientTitle}
+          </h1>
+          <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
+            {isDriverMode ? greeting.driverSub : greeting.clientSub}
+          </p>
+        </div>
+
+        {/* SELECTOR PROTAGONISTA DE PERFIL: CLIENTE VS CONDUCTOR */}
+        <div className="space-y-1.5">
+          <span className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 text-center">
+            ¿Cómo deseas ingresar hoy?
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleRoleSwitch('cliente_fletes')}
+              className={`min-h-[56px] rounded-2xl px-3 py-2 border flex items-center gap-2.5 text-left transition-all cursor-pointer ${
+                !isDriverMode
+                  ? 'bg-[#FDBE3B] border-[#FDBE3B] text-[#111827] shadow-lg shadow-amber-500/20'
+                  : 'bg-[#090f1d] border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              <span
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  !isDriverMode ? 'bg-[#111827] text-[#FDBE3B]' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                <Car className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-black leading-tight">Soy Cliente</div>
+                <div
+                  className={`text-[10px] font-semibold truncate ${
+                    !isDriverMode ? 'text-[#111827]/80' : 'text-slate-400'
+                  }`}
+                >
+                  Viajes, envíos y renta
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRoleSwitch('transportista')}
+              className={`min-h-[56px] rounded-2xl px-3 py-2 border flex items-center gap-2.5 text-left transition-all cursor-pointer ${
+                isDriverMode
+                  ? 'bg-[#FDBE3B] border-[#FDBE3B] text-[#111827] shadow-lg shadow-amber-500/20'
+                  : 'bg-[#090f1d] border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              <span
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  isDriverMode ? 'bg-[#111827] text-[#FDBE3B]' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                <Truck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-black leading-tight">Soy Conductor</div>
+                <div
+                  className={`text-[10px] font-semibold truncate ${
+                    isDriverMode ? 'text-[#111827]/80' : 'text-slate-400'
+                  }`}
+                >
+                  Cabina y ganancias
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Selector segmentado Iniciar Sesión / Crear Cuenta Gratis */}
         <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-950 border border-slate-800">
           <button
             type="button"
@@ -199,8 +508,8 @@ function GobeeAuthForm() {
               setIsLogin(true);
               setError(null);
             }}
-            className={`min-h-[38px] rounded-xl text-xs font-black transition-all cursor-pointer ${
-              isLogin ? 'bg-[#FDBE3B] text-[#111827] shadow' : 'text-slate-400 hover:text-white'
+            className={`min-h-[42px] rounded-xl text-xs font-black transition-all cursor-pointer ${
+              isLogin ? 'bg-white text-[#111827] shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
             Iniciar Sesión
@@ -211,151 +520,209 @@ function GobeeAuthForm() {
               setIsLogin(false);
               setError(null);
             }}
-            className={`min-h-[38px] rounded-xl text-xs font-black transition-all cursor-pointer ${
-              !isLogin ? 'bg-[#FDBE3B] text-[#111827] shadow' : 'text-slate-400 hover:text-white'
+            className={`min-h-[42px] rounded-xl text-xs font-black transition-all cursor-pointer ${
+              !isLogin ? 'bg-white text-[#111827] shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Registrarme
+            Crear Cuenta Gratis
           </button>
         </div>
 
         {error && (
-          <div className="p-3 rounded-2xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs flex items-start gap-2">
+          <div
+            role="alert"
+            className="p-3 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2"
+          >
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {!isLogin && (
-            <>
-              <div className="relative">
-                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  required
-                  type="text"
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                  className={`w-full min-h-[48px] pl-10 pr-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-sm text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
-                  placeholder="Nombre completo"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+        {checkingExistingSession ? (
+          <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin text-[#FDBE3B]" />
+            <span>Verificando sesión activa...</span>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3">
+            {!isLogin && (
+              <>
                 <div className="relative">
-                  <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <input
-                    type="tel"
-                    value={telefono}
-                    onChange={(e) => setTelefono(e.target.value)}
-                    className={`w-full min-h-[48px] pl-9 pr-2.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-xs font-mono text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
-                    placeholder="WhatsApp"
+                    required
+                    type="text"
+                    autoComplete="name"
+                    value={nombre}
+                    onChange={(e) => setNombre(e.target.value)}
+                    className={`w-full min-h-[48px] pl-10 pr-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-base text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
+                    placeholder="Nombre y apellido"
                   />
                 </div>
 
-                {isDriverMode && (
+                <div className={`grid ${isDriverMode ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
                   <div className="relative">
-                    <Truck className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
-                      required
-                      type="text"
-                      value={placa}
-                      onChange={(e) => setPlaca(e.target.value.toUpperCase())}
-                      className={`w-full min-h-[48px] pl-9 pr-2.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-xs font-mono uppercase text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
-                      placeholder="Placa"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={telefono}
+                      onChange={(e) => setTelefono(e.target.value)}
+                      className={`w-full min-h-[48px] pl-10 pr-3 bg-[#090f1d] border border-slate-800 rounded-2xl text-base font-mono text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
+                      placeholder={isDriverMode ? 'WhatsApp' : 'Número de WhatsApp (ej. 099...)'}
                     />
                   </div>
-                )}
-              </div>
 
-              {isDriverMode && (
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Servicios que ofrecerás con tu vehículo
-                  </span>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[
-                      { id: 'viajes', label: 'Viajes' },
-                      { id: 'mandaditos', label: 'Mandaditos' },
-                      { id: 'fletes', label: 'Fletes' },
-                      { id: 'renta', label: 'Renta' },
-                    ].map((srv) => {
-                      const active = serviciosHabilitados.includes(srv.id);
-                      return (
-                        <button
-                          key={srv.id}
-                          type="button"
-                          onClick={() => toggleServicioRegistro(srv.id)}
-                          className={`min-h-[36px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#FDBE3B]/20 border-[#FDBE3B] text-[#FDBE3B]'
-                              : 'bg-[#090f1d] border-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {srv.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {isDriverMode && (
+                    <div className="relative">
+                      <Truck className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        required
+                        type="text"
+                        value={placa}
+                        onChange={(e) => setPlaca(e.target.value.toUpperCase())}
+                        className={`w-full min-h-[48px] pl-9 pr-2.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-base font-mono uppercase text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
+                        placeholder="Placa"
+                      />
+                    </div>
+                  )}
                 </div>
-              )}
-            </>
-          )}
 
-          <div className="relative">
-            <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              required
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={`w-full min-h-[48px] pl-10 pr-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-sm text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
-              placeholder="Correo electrónico"
-            />
-          </div>
-
-          <div className="relative">
-            <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              required
-              type={showPassword ? 'text' : 'password'}
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={`w-full min-h-[48px] pl-10 pr-11 bg-[#090f1d] border border-slate-800 rounded-2xl text-sm text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
-              placeholder="Contraseña"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#FDBE3B] cursor-pointer"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full min-h-[52px] rounded-2xl bg-[#FDBE3B] hover:bg-[#F5B024] disabled:opacity-50 text-[#111827] font-black text-sm shadow-lg shadow-amber-500/20 flex items-center justify-center gap-1.5 transition-all active:scale-[0.99] cursor-pointer"
-          >
-            {loading ? (
-              <span>Ingresando a tu cabina...</span>
-            ) : (
-              <>
-                <span>{isLogin ? 'Ingresar' : 'Crear Cuenta'}</span>
-                <ChevronRight className="w-4 h-4" />
+                {isDriverMode && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Servicios que habilitarás con tu vehículo
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: 'viajes', label: 'Viajes' },
+                        { id: 'mandaditos', label: 'Mandaditos' },
+                        { id: 'fletes', label: 'Fletes' },
+                        { id: 'renta', label: 'Renta' },
+                      ].map((srv) => {
+                        const active = serviciosHabilitados.includes(srv.id);
+                        return (
+                          <button
+                            key={srv.id}
+                            type="button"
+                            onClick={() => toggleServicioRegistro(srv.id)}
+                            className={`min-h-[38px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#FDBE3B] border-[#FDBE3B] text-[#111827]'
+                                : 'bg-[#090f1d] border-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {srv.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </>
             )}
-          </button>
-        </form>
 
-        <p className="text-center text-[10px] font-medium text-slate-500 pt-1">
-          {GOBEE_BRAND.seal} · Soporte 24/7
-        </p>
+            <div className="relative">
+              <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                required
+                type="email"
+                inputMode="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={`w-full min-h-[48px] pl-10 pr-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-base text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
+                placeholder="Correo electrónico"
+              />
+            </div>
+
+            <div className="relative">
+              <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                required
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`w-full min-h-[48px] pl-10 pr-12 bg-[#090f1d] border border-slate-800 rounded-2xl text-base text-white placeholder-slate-500 focus:border-[#FDBE3B] focus:outline-none ${AUTOFILL_DARK_CLASS}`}
+                placeholder="Contraseña"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-[#FDBE3B] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[52px] rounded-2xl bg-[#FDBE3B] hover:bg-[#F59E0B] disabled:opacity-50 text-[#111827] font-black text-sm sm:text-base shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>
+                    {isDriverMode ? 'Abriendo tu cabina...' : 'Preparando tu mapa GPS...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {isLogin
+                      ? isDriverMode
+                        ? 'Entrar a mi Cabina'
+                        : 'Continuar al Mapa GoBee'
+                      : isDriverMode
+                      ? 'Registrarme como Conductor'
+                      : 'Crear mi Cuenta de Cliente'}
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+        )}
+
+        {/* 3 sellos de seguridad + válvula anti-rebote */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-3">
+          <div className="grid grid-cols-3 gap-1.5 text-center">
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 px-2 py-1.5 flex items-center justify-center gap-1">
+              <Radio className="w-3.5 h-3.5 text-[#FDBE3B] shrink-0" />
+              <span className="text-[10px] font-bold text-slate-300">GPS Vivo</span>
+            </div>
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 px-2 py-1.5 flex items-center justify-center gap-1">
+              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="text-[10px] font-bold text-slate-300">Tarifa Justa</span>
+            </div>
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 px-2 py-1.5 flex items-center justify-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="text-[10px] font-bold text-slate-300">SOS 911</span>
+            </div>
+          </div>
+
+          <div className="text-center">
+            <Link
+              href="/gobee?landing=1"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-[#FDBE3B] transition-colors"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Explorar tarifas y cómo funciona GoBee primero →</span>
+            </Link>
+          </div>
+        </div>
       </div>
+
+      {/* Pie corporativo */}
+      <p className="relative z-10 text-center text-[10px] font-mono text-slate-500 pt-3">
+        {GOBEE_BRAND.seal} · SEGURIDAD 24/7 ECUADOR
+      </p>
     </main>
   );
 }
@@ -364,7 +731,7 @@ export default function FletesAuth() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-dvh bg-[#0B1120] flex items-center justify-center text-[#FDBE3B] text-sm font-bold">
+        <div className="min-h-dvh bg-[#070B14] flex items-center justify-center text-[#FDBE3B] text-sm font-bold">
           Cargando GoBee...
         </div>
       }

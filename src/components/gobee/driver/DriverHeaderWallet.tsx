@@ -14,11 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { GOBEE_BRAND, type GobeeDriverVerificationState } from '@/lib/gobee/gobeeTypes';
+import { GobeeHexLogo } from '../GobeeHexLogo';
+import { GobeeNotificationBell } from '../GobeeNotificationBell';
 
 export interface DriverHeaderWalletProps {
   driverName: string;
   plate: string;
   walletBalanceUSD: number;
+  withdrawableBalanceUSD?: number;
   dailyNetEarningsUSD: number;
   tripsToday: number;
   verification: GobeeDriverVerificationState;
@@ -27,6 +30,7 @@ export interface DriverHeaderWalletProps {
   onToggleDrawer: () => void;
   onToggleOnline: () => void;
   onQuickTopUp: () => void;
+  onOpenWithdrawals?: () => void;
   onToggleVerificationStep?: (step: keyof GobeeDriverVerificationState) => void;
 }
 
@@ -41,6 +45,7 @@ export function DriverHeaderWallet({
   driverName,
   plate,
   walletBalanceUSD,
+  withdrawableBalanceUSD = 0,
   dailyNetEarningsUSD,
   tripsToday,
   verification,
@@ -49,6 +54,7 @@ export function DriverHeaderWallet({
   onToggleDrawer,
   onToggleOnline,
   onQuickTopUp,
+  onOpenWithdrawals,
   onToggleVerificationStep,
 }: DriverHeaderWalletProps) {
   const completedSteps = VERIFICATION_STEPS.filter((s) => verification[s.key]).length;
@@ -56,32 +62,35 @@ export function DriverHeaderWallet({
 
   return (
     <>
-      {/* Barra superior flotante y compacta sobre el mapa (sin botón Vista Cliente) */}
+      {/* Barra superior flotante y compacta sobre el mapa */}
       <header className="pointer-events-none fixed top-3 inset-x-3 z-[450] flex items-center justify-between gap-2 max-w-3xl mx-auto">
         <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-[#0F172A]/92 backdrop-blur-md border border-slate-700/80 px-3 py-2 shadow-xl min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
-            <Navigation className="w-4 h-4 fill-[#111827]" />
-          </div>
+          <GobeeHexLogo size="xs" />
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
-              <span className="font-black text-sm text-white">GoBee</span>
+              <span className="font-black text-sm text-white">
+                Go<span className="text-[#FDBE3B]">Bee</span>
+              </span>
               {plate && (
                 <span className="font-mono tabular-nums text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-[#FDBE3B] border border-slate-700">
                   {plate}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono tabular-nums">
               <span className={isLowBalance ? 'text-rose-400 font-bold' : 'text-slate-300 font-bold'}>
-                Saldo ${walletBalanceUSD.toFixed(2)}
+                Recarga ${walletBalanceUSD.toFixed(2)}
               </span>
               <span className="text-slate-600">·</span>
-              <span className="text-[#FDBE3B] font-black">Hoy ${dailyNetEarningsUSD.toFixed(2)}</span>
+              <span className="text-emerald-400 font-black">
+                Retiro ${withdrawableBalanceUSD.toFixed(2)}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <GobeeNotificationBell role="conductor" theme="dark" />
           {/* Switch compacto ON/OFF directo en cabecera */}
           <button
             type="button"
@@ -123,7 +132,7 @@ export function DriverHeaderWallet({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div
               className={`rounded-2xl p-3 border ${
                 isLowBalance ? 'bg-rose-950/40 border-rose-500/50' : 'bg-slate-900 border-slate-800'
@@ -132,7 +141,7 @@ export function DriverHeaderWallet({
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
                   <Wallet className="w-3.5 h-3.5 text-[#FDBE3B]" />
-                  Saldo
+                  Saldo de Recargas
                 </span>
                 <button
                   type="button"
@@ -146,13 +155,35 @@ export function DriverHeaderWallet({
               <div className="font-mono tabular-nums text-xl font-black text-white mt-1">
                 ${walletBalanceUSD.toFixed(2)}
               </div>
-              {isLowBalance && <p className="text-[10px] text-rose-300 mt-0.5">Mínimo $5.00 para efectivo</p>}
+              <p className="text-[10px] text-slate-400 mt-0.5">Para comisiones en efectivo</p>
+            </div>
+
+            <div className="rounded-2xl p-3 bg-emerald-950/35 border border-emerald-500/40">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                  Saldo de Retiro
+                </span>
+                {onOpenWithdrawals && (
+                  <button
+                    type="button"
+                    onClick={onOpenWithdrawals}
+                    className="px-2 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                  >
+                    Retirar
+                  </button>
+                )}
+              </div>
+              <div className="font-mono tabular-nums text-xl font-black text-emerald-400 mt-1">
+                ${withdrawableBalanceUSD.toFixed(2)}
+              </div>
+              <p className="text-[10px] text-emerald-200/80 mt-0.5">Retirable a tu banco</p>
             </div>
 
             <div className="rounded-2xl p-3 bg-slate-900 border border-slate-800">
               <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                Ganancia Neta
+                <TrendingUp className="w-3.5 h-3.5 text-[#FDBE3B]" />
+                Ganancia Hoy
               </span>
               <div className="font-mono tabular-nums text-xl font-black text-[#FDBE3B] mt-1">
                 ${dailyNetEarningsUSD.toFixed(2)}

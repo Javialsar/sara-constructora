@@ -80,6 +80,9 @@ import {
 } from '@/lib/services/saraFletesRealtimeService';
 import ModuleBrandLogo from '@/components/layout/ModuleBrandLogo';
 import { GobeeBrandBadge } from '@/components/gobee/GobeeBrandBadge';
+import { GobeeClientWalletDrawer } from '@/components/gobee/GobeeClientWalletDrawer';
+import { GobeeNotificationBell } from '@/components/gobee/GobeeNotificationBell';
+import { getClientGobeeWalletAction } from '@/app/actions/gobeeEcosystemWalletActions';
 import type { VehiculoMapa } from '@/components/fletes/SaraFletesMap';
 import SaraMultimodalTabBar from '@/components/fletes/SaraMultimodalTabBar';
 import SaraViajesMandaditosQuickOrder from '@/components/fletes/SaraViajesMandaditosQuickOrder';
@@ -1284,6 +1287,142 @@ export default function SaraFletesEngine() {
     }
   }, [userLocation]);
 
+  // Parámetros iniciales recibidos por Deep-Link desde /gobee
+  const [deepLinkRentaInit, setDeepLinkRentaInit] = useState<{
+    ciudad?: string;
+    modo?: 'DIAS' | 'HORAS';
+    desde?: string;
+    hasta?: string;
+    horas?: number;
+    chofer?: boolean;
+    autoSearch?: boolean;
+  } | null>(null);
+  const [pwaInstallBanner, setPwaInstallBanner] = useState<boolean>(false);
+  const deferredInstallPromptRef = useRef<unknown>(null);
+  const [isClientWalletOpen, setIsClientWalletOpen] = useState<boolean>(false);
+  const [walletSuggestedRecharge, setWalletSuggestedRecharge] = useState<number>(10);
+  const [clientWalletTotalUSD, setClientWalletTotalUSD] = useState<number>(0);
+
+  useEffect(() => {
+    getClientGobeeWalletAction()
+      .then((res) => setClientWalletTotalUSD(res.totalDisponibleUSD))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onBeforeInstallPrompt = (ev: Event) => {
+      ev.preventDefault();
+      deferredInstallPromptRef.current = ev;
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const qs = new URLSearchParams(window.location.search);
+    const tabParam = qs.get('tab');
+    const installParam = qs.get('install') === '1';
+
+    if (installParam) {
+      setPwaInstallBanner(true);
+    }
+
+    if (
+      tabParam === 'viajes' ||
+      tabParam === 'mandaditos' ||
+      tabParam === 'fletes' ||
+      tabParam === 'renta'
+    ) {
+      setServiceType(tabParam);
+    }
+
+    const vehParam = qs.get('vehiculo') as CategoriaVehiculo | null;
+    if (vehParam && vehParam in CATALOGO_VEHICULOS_SARA) {
+      setVehicleType(vehParam);
+    }
+
+    if (tabParam === 'renta') {
+      const ciudadQ = qs.get('ciudad') || undefined;
+      const modoQ = qs.get('modo') === 'HORAS' ? 'HORAS' : 'DIAS';
+      const desdeQ = qs.get('desde') || undefined;
+      const hastaQ = qs.get('hasta') || undefined;
+      const horasQ = Number(qs.get('horas') || 4);
+      const choferQ = qs.get('chofer') === '1';
+      const autoQ = qs.get('autoQuote') === '1';
+
+      setDeepLinkRentaInit({
+        ciudad: ciudadQ,
+        modo: modoQ,
+        desde: desdeQ,
+        hasta: hastaQ,
+        horas: Number.isFinite(horasQ) && horasQ > 0 ? horasQ : 4,
+        chofer: choferQ,
+        autoSearch: autoQ,
+      });
+      setBottomSheetLevel('half');
+      return;
+    }
+
+    const origenQ = qs.get('origen');
+    const destinoQ = qs.get('destino');
+    const latO = Number(qs.get('latO'));
+    const lngO = Number(qs.get('lngO'));
+    const latD = Number(qs.get('latD'));
+    const lngD = Number(qs.get('lngD'));
+    const autoQuote = qs.get('autoQuote') === '1';
+
+    if (origenQ) {
+      originLockedByMapRef.current = true;
+      setOriginText(origenQ);
+      if (Number.isFinite(latO) && Number.isFinite(lngO) && latO !== 0 && lngO !== 0) {
+        const ptO: GeocodedPoint = {
+          nombre: origenQ,
+          lat: latO,
+          lng: lngO,
+          ciudad: qs.get('ciudadO') || 'Ecuador',
+          provincia: qs.get('provO') || 'Ecuador',
+        };
+        originPointRef.current = ptO;
+        setOriginPoint(ptO);
+      }
+    }
+
+    if (destinoQ) {
+      destLockedByMapRef.current = true;
+      setDestinationText(destinoQ);
+      if (Number.isFinite(latD) && Number.isFinite(lngD) && latD !== 0 && lngD !== 0) {
+        const ptD: GeocodedPoint = {
+          nombre: destinoQ,
+          lat: latD,
+          lng: lngD,
+          ciudad: qs.get('ciudadD') || 'Ecuador',
+          provincia: qs.get('provD') || 'Ecuador',
+        };
+        destinationPointRef.current = ptD;
+        setDestinationPoint(ptD);
+      }
+    }
+
+    if (autoQuote && destinoQ) {
+      setBottomSheetLevel('half');
+      const targetVeh =
+        vehParam && vehParam in CATALOGO_VEHICULOS_SARA ? vehParam : vehicleType;
+      setTimeout(() => {
+        resolverRutaYTarifa(
+          origenQ || originText,
+          destinoQ,
+          targetVeh,
+          weight,
+          material
+        );
+      }, 220);
+    }
+    // Solo hidratar al montar desde query params iniciales
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     // En Viajes y Mandaditos NO auto-geocodificar mientras el usuario escribe:
     // solo se fija destino al seleccionar una sugerencia o presionar Enter / botón Ir
@@ -1847,6 +1986,33 @@ export default function SaraFletesEngine() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={() => {
+                    setWalletSuggestedRecharge(10);
+                    setIsClientWalletOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-[11px] font-mono tabular-nums font-black inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                  title="Abrir mi Billetera Digital GoBee y Bonos"
+                >
+                  <Wallet className="w-3 h-3" />
+                  <span>${clientWalletTotalUSD.toFixed(2)}</span>
+                </button>
+                <GobeeNotificationBell
+                  role="cliente"
+                  theme="dark"
+                  onOpenWalletWithPromo={(amt) => {
+                    setWalletSuggestedRecharge(amt);
+                    setIsClientWalletOpen(true);
+                  }}
+                />
+                <Link
+                  href="/gobee?landing=1"
+                  className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-amber-500 hover:text-slate-950 text-[11px] font-bold text-slate-300 border border-slate-700/80 transition-colors"
+                  title="Ver portal e información de GoBee"
+                >
+                  Portal GoBee
+                </Link>
+                <button
+                  type="button"
                   onClick={() => setIsPanelCollapsed(!isPanelCollapsed)}
                   className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                   title={isPanelCollapsed ? 'Expandir panel' : 'Minimizar panel'}
@@ -1865,6 +2031,39 @@ export default function SaraFletesEngine() {
               {/* MODO CLIENTE / PÚBLICO GENERAL */}
               {(
                 <>
+                  {pwaInstallBanner && (
+                    <div className="rounded-2xl bg-[#FDBE3B] text-[#111827] p-3 flex items-center justify-between gap-2 shadow-lg">
+                      <div className="text-xs font-extrabold leading-snug">
+                        Instala GoBee en tu inicio (0 MB) para entrar en 1 toque.
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const promptEvent = deferredInstallPromptRef.current as {
+                              prompt?: () => Promise<void>;
+                            } | null;
+                            if (promptEvent?.prompt) {
+                              await promptEvent.prompt();
+                              deferredInstallPromptRef.current = null;
+                            }
+                            setPwaInstallBanner(false);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[#111827] text-white text-xs font-black cursor-pointer"
+                        >
+                          Instalar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPwaInstallBanner(false)}
+                          className="px-2 py-1 rounded-lg text-xs font-black text-[#111827]/70 hover:text-[#111827] cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* -------------------------------------------------------- */}
                   {/* ESTADO GLOBAL: FLETE O VIAJE ACTIVO Y SEGUIMIENTO EN VIVO */}
                   {/* -------------------------------------------------------- */}
@@ -2332,7 +2531,13 @@ export default function SaraFletesEngine() {
                   {/* -------------------------------------------------------- */}
                   {serviceType === 'renta' && (
                     <GobeeRentaFlow
-                      defaultCity={originPoint?.ciudad || 'Loja'}
+                      defaultCity={deepLinkRentaInit?.ciudad || originPoint?.ciudad || 'Loja'}
+                      initialModoDuracion={deepLinkRentaInit?.modo}
+                      initialFechaInicio={deepLinkRentaInit?.desde}
+                      initialFechaFin={deepLinkRentaInit?.hasta}
+                      initialHoras={deepLinkRentaInit?.horas}
+                      initialConChofer={deepLinkRentaInit?.chofer}
+                      autoSearchOnMount={deepLinkRentaInit?.autoSearch}
                       clientName={clienteNombre || 'Cliente GoBee'}
                       clientPhone={rentaClienteTelefono || ''}
                       onFocusPickupOnMap={(lat, lng, label) => {
@@ -2403,6 +2608,10 @@ export default function SaraFletesEngine() {
           }
           setIsPaymentGatewayOpen(true);
         }}
+        onOpenClientWallet={() => {
+          setWalletSuggestedRecharge(10);
+          setIsClientWalletOpen(true);
+        }}
         onRatingSubmitted={(msg) => {
           setIsRatingModalOpen(false);
           setPaymentSuccessToast(msg);
@@ -2434,6 +2643,14 @@ export default function SaraFletesEngine() {
           driverBankInfo={SaraFletesRealtimeService.getDriverBankConfig(driverToRate.plate)}
         />
       )}
+
+      {/* DRAWER DE BILLETERA DIGITAL DEL CLIENTE + BONOS Y RECARGAS */}
+      <GobeeClientWalletDrawer
+        isOpen={isClientWalletOpen}
+        initialRechargeUSD={walletSuggestedRecharge}
+        onClose={() => setIsClientWalletOpen(false)}
+        onBalanceUpdated={(tot) => setClientWalletTotalUSD(tot)}
+      />
 
       {/* MODAL DE CONFIRMACIÓN DE SALIDA */}
       <SaraFletesExitConfirmModal

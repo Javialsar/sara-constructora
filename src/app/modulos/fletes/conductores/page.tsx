@@ -64,6 +64,8 @@ import { SaraEpodModal } from '@/components/fletes/SaraEpodModal';
 import { SaraDriverBiometricCheckModal } from '@/components/fletes/SaraDriverBiometricCheckModal';
 import SaraNetworkStatusPill from '@/components/fletes/SaraNetworkStatusPill';
 import { GobeeBrandBadge } from '@/components/gobee/GobeeBrandBadge';
+import { GobeeNotificationBell } from '@/components/gobee/GobeeNotificationBell';
+import { DriverDualPocketCard } from '@/components/gobee/driver/DriverDualPocketCard';
 import GobeeOwnerRentaCard from '@/components/fletes/GobeeOwnerRentaCard';
 import { SaraMtopBalanzasService, LIMITES_VEHICULOS_MTOP } from '@/lib/services/saraMtopBalanzasService';
 import { SaraFreightRoutingService } from '@/lib/services/saraFreightRoutingService';
@@ -1741,6 +1743,7 @@ export default function MiPerfilFletes() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <GobeeNotificationBell role="conductor" theme="dark" />
           {/* Alarma rápida en móvil */}
           <button
             type="button"
@@ -3342,9 +3345,17 @@ export default function MiPerfilFletes() {
           {activeTab === 'billetera' && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-2xl font-black text-white">Billetera de Recargas y Planes de Comisión</h2>
-                <p className="text-xs text-slate-400">Controla tu saldo disponible, recargas en línea y plan de suscripción activo.</p>
+                <h2 className="text-2xl font-black text-white">Billetera Dual: Recargas de Comisión & Saldo de Retiro</h2>
+                <p className="text-xs text-slate-400">Controla por separado tu Saldo de Recargas (para carreras en efectivo) y tu Saldo de Retiro (ganancias pagadas con Billetera GoBee).</p>
               </div>
+
+              {/* BOLSILLO DE GANANCIAS DIGITALES RETIRABLES AL BANCO */}
+              <DriverDualPocketCard
+                plate={bankConfig.plate}
+                driverName={bankConfig.holderName || currentUser?.user_metadata?.full_name || 'Conductor GoBee'}
+                bankConfig={bankConfig}
+                onRecargasBalanceSynced={(newRecargas) => setBalance(newRecargas)}
+              />
 
               {/* Saldo y Recarga en línea */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
