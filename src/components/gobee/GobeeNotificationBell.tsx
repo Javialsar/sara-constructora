@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Gift, Sparkles, X, ArrowRight } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { DEFAULT_GOBEE_PROMOS } from '@/app/actions/gobeeEcosystemWalletActions';
+import { DEFAULT_GOBEE_PROMOS } from '@/lib/gobee/gobeeWalletConstants';
 
 export interface GobeeNotificationItem {
   id: string;

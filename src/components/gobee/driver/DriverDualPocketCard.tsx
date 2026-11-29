@@ -15,10 +15,10 @@ import {
   getDriverDualWalletAction,
   requestDriverBankWithdrawalAction,
   transferDriverRetiroToRecargasAction,
-  MIN_DRIVER_WITHDRAWAL_USD,
   type DriverDualLedgerEntry,
   type DriverWithdrawalRequest,
 } from '@/app/actions/gobeeEcosystemWalletActions';
+import { MIN_DRIVER_WITHDRAWAL_USD } from '@/lib/gobee/gobeeWalletConstants';
 import type { DriverBankConfig } from '@/app/actions/saraFletesWalletActions';
 
 export interface DriverDualPocketCardProps {

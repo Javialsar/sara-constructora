@@ -19,10 +19,10 @@ import SaraUnifiedPaymentGatewayModal from '@/components/pagos/SaraUnifiedPaymen
 import {
   getClientGobeeWalletAction,
   rechargeClientGobeeWalletAction,
-  TESORERIA_ECOSISTEMA_GRUPO_SARA,
   type ClientWalletLedgerEntry,
   type GobeePromoCampaign,
 } from '@/app/actions/gobeeEcosystemWalletActions';
+import { TESORERIA_ECOSISTEMA_GRUPO_SARA } from '@/lib/gobee/gobeeWalletConstants';
 import { GobeeHexLogo } from './GobeeHexLogo';
 
 export interface GobeeClientWalletDrawerProps {
