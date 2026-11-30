@@ -1,4 +1,8 @@
 import { createClient } from "@/lib/supabase/client"
+import {
+  getPublicEcosystemBankAccountsAction,
+  saveAdminEcosystemBankAccountsAction,
+} from "@/app/actions/ecosystemBankAccountsActions"
 
 export interface CuentaBancariaEmpresa {
   id: string
@@ -36,33 +40,54 @@ export const DEFAULT_CUENTAS_BANCARIAS: CuentaBancariaEmpresa[] = [
 ]
 
 export async function getCuentasBancarias(): Promise<CuentaBancariaEmpresa[]> {
-  const supabase = createClient()
   try {
+    const cuentasServer = await getPublicEcosystemBankAccountsAction()
+    if (Array.isArray(cuentasServer) && cuentasServer.length > 0) {
+      return cuentasServer
+    }
+  } catch (serverErr) {
+    console.warn("[datosBancariosService] Fallback lectura cliente:", serverErr)
+  }
+
+  try {
+    const supabase = createClient()
     const { data } = await supabase
       .from("parametros_globales")
       .select("indirectos_default")
       .eq("id", 1)
-      .single()
+      .maybeSingle()
 
-    if (data?.indirectos_default?.cuentas_bancarias && Array.isArray(data.indirectos_default.cuentas_bancarias)) {
-      return data.indirectos_default.cuentas_bancarias
+    const raw = (data?.indirectos_default as Record<string, unknown>) || {}
+    if (Array.isArray(raw.cuentas_bancarias) && raw.cuentas_bancarias.length > 0) {
+      return raw.cuentas_bancarias as CuentaBancariaEmpresa[]
     }
   } catch (err) {
     console.error("Error al obtener cuentas bancarias:", err)
   }
+
   return DEFAULT_CUENTAS_BANCARIAS
 }
 
 export async function saveCuentasBancarias(cuentas: CuentaBancariaEmpresa[]): Promise<boolean> {
-  const supabase = createClient()
   try {
+    const res = await saveAdminEcosystemBankAccountsAction(cuentas)
+    if (res.success) {
+      return true
+    }
+    console.warn("[datosBancariosService] saveAdminEcosystemBankAccountsAction aviso:", res.error)
+  } catch (serverErr) {
+    console.warn("[datosBancariosService] Fallback guardado cliente:", serverErr)
+  }
+
+  try {
+    const supabase = createClient()
     const { data: current } = await supabase
       .from("parametros_globales")
       .select("indirectos_default")
       .eq("id", 1)
-      .single()
+      .maybeSingle()
 
-    const currentIndirectos = current?.indirectos_default || {}
+    const currentIndirectos = (current?.indirectos_default as Record<string, unknown>) || {}
     const updated = {
       ...currentIndirectos,
       cuentas_bancarias: cuentas

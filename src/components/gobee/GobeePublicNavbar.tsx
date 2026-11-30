@@ -202,15 +202,37 @@ export function GobeePublicNavbar({
                 {activeSection === 'conductor' ? (
                   <Link
                     href="/modulos/fletes/conductores"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#09090B] hover:bg-zinc-800 text-white border border-white/15 text-sm font-black transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#09090B] hover:bg-zinc-800 text-white border border-white/15 text-sm font-black transition-colors"
                   >
                     <span>Ir a Cabina</span>
                     <ArrowRight className="w-4 h-4 text-[#FDBE3B]" />
                   </Link>
+                ) : activeSection === 'pasajero' ? (
+                  <>
+                    <Link
+                      href="/modulos/fletes?tab=viajes"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors shadow-xs"
+                    >
+                      <span>Iniciar Viaje</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    {sessionUser.isDriver && (
+                      <Link
+                        href="/modulos/fletes/conductores"
+                        className={`min-h-[44px] inline-flex items-center px-3 py-2 rounded-full text-xs font-bold border transition-colors ${
+                          isLight
+                            ? 'border-black/15 text-zinc-700 hover:bg-zinc-100'
+                            : 'border-white/15 text-zinc-300 hover:bg-white/10'
+                        }`}
+                      >
+                        Cabina
+                      </Link>
+                    )}
+                  </>
                 ) : (
                   <Link
                     href={sessionUser.isDriver ? '/modulos/fletes/conductores' : '/modulos/fletes'}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
                   >
                     <span>{sessionUser.isDriver ? 'Ir a Cabina' : 'Ir al Mapa'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -221,7 +243,7 @@ export function GobeePublicNavbar({
                   type="button"
                   onClick={handleSignOut}
                   title="Cerrar sesión"
-                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                     isLight
                       ? 'text-zinc-500 hover:text-black hover:bg-zinc-100'
                       : 'text-zinc-400 hover:text-white hover:bg-white/10'
@@ -232,24 +254,24 @@ export function GobeePublicNavbar({
               </>
             ) : activeSection === 'conductor' ? (
               <Link
-                href="/modulos/fletes/auth?rol=conductor&modo=registro"
-                className="px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
+                href="/modulos/fletes/auth?rol=conductor&modo=registro&next=/modulos/fletes/conductores"
+                className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
               >
                 Regístrate como Conductor
               </Link>
             ) : (
               <>
                 <Link
-                  href="/modulos/fletes/auth"
-                  className={`px-3.5 py-2 rounded-full text-sm font-semibold transition-colors ${
+                  href="/modulos/fletes/auth?rol=cliente&next=/modulos/fletes"
+                  className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-full text-sm font-semibold transition-colors ${
                     isLight ? 'text-[#09090B] hover:bg-zinc-100' : 'text-white hover:bg-white/10'
                   }`}
                 >
                   Iniciar sesión
                 </Link>
                 <Link
-                  href="/modulos/fletes/auth?modo=registro"
-                  className="px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
+                  href="/modulos/fletes/auth?rol=cliente&modo=registro&next=/modulos/fletes"
+                  className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black transition-colors"
                 >
                   Regístrate
                 </Link>
@@ -364,17 +386,39 @@ export function GobeePublicNavbar({
               <Link
                 href={
                   sessionUser
-                    ? sessionUser.isDriver
-                      ? '/modulos/fletes/conductores'
-                      : '/modulos/fletes'
-                    : '/modulos/fletes/auth'
+                    ? activeSection === 'pasajero'
+                      ? '/modulos/fletes?tab=viajes'
+                      : sessionUser.isDriver
+                        ? '/modulos/fletes/conductores'
+                        : '/modulos/fletes'
+                    : activeSection === 'conductor'
+                      ? '/modulos/fletes/auth?rol=conductor&modo=registro&next=/modulos/fletes/conductores'
+                      : '/modulos/fletes/auth?rol=cliente&modo=registro&next=/modulos/fletes'
                 }
                 onClick={() => setMobileMenuOpen(false)}
                 className="min-h-[46px] rounded-xl bg-[#FDBE3B] text-[#111827] text-xs font-black flex items-center justify-center gap-1.5"
               >
-                <span>{sessionUser ? 'Ir al Mapa' : 'Ingresar / Registro'}</span>
+                <span>
+                  {sessionUser
+                    ? activeSection === 'pasajero'
+                      ? 'Iniciar Viaje'
+                      : sessionUser.isDriver
+                        ? 'Ir a Cabina'
+                        : 'Ir al Mapa'
+                    : 'Ingresar / Registro'}
+                </span>
               </Link>
             </div>
+
+            {sessionUser && activeSection === 'pasajero' && sessionUser.isDriver && (
+              <Link
+                href="/modulos/fletes/conductores"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[44px] rounded-xl bg-zinc-900 border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center gap-1.5"
+              >
+                <span>Ir a Cabina de Conductor →</span>
+              </Link>
+            )}
           </div>
         )}
       </header>

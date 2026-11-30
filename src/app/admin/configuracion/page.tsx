@@ -1,8 +1,9 @@
 "use client"
 import { useState, useEffect } from "react"
-import { Settings, Shield, ShieldCheck, Bell, Key, Save, Camera, Plus, Trash2, Link as LinkIcon, Phone, MapPin, Mail, Loader2, Upload, Check, Palette, Building, CreditCard, Sparkles, RefreshCw, Home, Compass, RotateCcw, CheckCircle2 } from "lucide-react"
+import { Settings, Shield, ShieldCheck, Bell, Key, Save, Camera, Plus, Trash2, Link as LinkIcon, Phone, MapPin, Mail, Loader2, Upload, Check, Palette, Building, CreditCard, Sparkles, RefreshCw, Home, Compass, RotateCcw, CheckCircle2, QrCode, ExternalLink, AlertCircle, X } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { getCuentasBancarias, saveCuentasBancarias, CuentaBancariaEmpresa } from "@/lib/services/datosBancariosService"
+import { saveAdminEcosystemBankAccountsAction, uploadAdminBankQrAction } from "@/app/actions/ecosystemBankAccountsActions"
 import { getLogosEmpresa, saveLogosEmpresa, LogosEmpresa, DEFAULT_LOGOS_EMPRESA } from "@/lib/services/logosService"
 import { 
   SARA_MODULES_LIST, 
@@ -49,6 +50,22 @@ export default function ConfiguracionPage() {
 
   const [equipo, setEquipo] = useState<MiembroEquipo[]>([])
   const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancariaEmpresa[]>([])
+  const [savingCuentas, setSavingCuentas] = useState(false)
+  const [uploadingQrCuentaId, setUploadingQrCuentaId] = useState<string | null>(null)
+  const [avisoCuentasBancarias, setAvisoCuentasBancarias] = useState<{
+    type: "success" | "error"
+    text: string
+  } | null>(null)
+  const [avisoGeneral, setAvisoGeneral] = useState<{
+    type: "success" | "error"
+    text: string
+  } | null>(null)
+  const [qrModalPreview, setQrModalPreview] = useState<{
+    banco: string
+    beneficiario: string
+    numeroCuenta: string
+    qrUrl: string
+  } | null>(null)
   
   // Logotipos para Grupo SARA y unidades de negocio
   const [logos, setLogos] = useState<LogosEmpresa>(DEFAULT_LOGOS_EMPRESA)
@@ -159,6 +176,20 @@ export default function ConfiguracionPage() {
     setEquipo(newEquipo)
   }
 
+  const showToastCuentas = (type: "success" | "error", text: string) => {
+    setAvisoCuentasBancarias({ type, text })
+    setTimeout(() => {
+      setAvisoCuentasBancarias((curr) => (curr?.text === text ? null : curr))
+    }, 5500)
+  }
+
+  const showToastGeneral = (type: "success" | "error", text: string) => {
+    setAvisoGeneral({ type, text })
+    setTimeout(() => {
+      setAvisoGeneral((curr) => (curr?.text === text ? null : curr))
+    }, 5500)
+  }
+
   const handleAddCuenta = () => {
     const nueva: CuentaBancariaEmpresa = {
       id: `cta-${Date.now()}`,
@@ -177,8 +208,104 @@ export default function ConfiguracionPage() {
     setCuentasBancarias(prev => prev.filter(c => c.id !== id))
   }
 
-  const handleCuentaChange = (id: string, field: keyof CuentaBancariaEmpresa, value: any) => {
+  const handleCuentaChange = (id: string, field: keyof CuentaBancariaEmpresa, value: CuentaBancariaEmpresa[keyof CuentaBancariaEmpresa]) => {
     setCuentasBancarias(prev => prev.map(c => c.id === id ? { ...c, [field]: value } : c))
+  }
+
+  const handleGuardarCuentasBancariasDirecto = async () => {
+    setSavingCuentas(true)
+    setAvisoCuentasBancarias(null)
+    try {
+      const res = await saveAdminEcosystemBankAccountsAction(cuentasBancarias)
+      if (res.success) {
+        showToastCuentas(
+          "success",
+          "¡Cuentas bancarias y códigos QR sincronizados en vivo para GoBee (Sara-Viajes), Stays, Inmobiliaria y SaaS APU!"
+        )
+      } else {
+        showToastCuentas("error", res.error || "No se pudieron guardar las cuentas bancarias.")
+      }
+    } catch (err: unknown) {
+      showToastCuentas(
+        "error",
+        err instanceof Error ? err.message : "Error de red al guardar cuentas bancarias."
+      )
+    } finally {
+      setSavingCuentas(false)
+    }
+  }
+
+  const handleUploadCuentaQr = async (cuentaId: string, file: File) => {
+    setUploadingQrCuentaId(cuentaId)
+    setAvisoCuentasBancarias(null)
+    try {
+      const fd = new FormData()
+      fd.append("file", file)
+      fd.append("cuentaId", cuentaId)
+
+      const uploadRes = await uploadAdminBankQrAction(fd)
+      if (!uploadRes.success || !uploadRes.qrUrl) {
+        showToastCuentas("error", uploadRes.error || "No se pudo subir la imagen del código QR.")
+        return
+      }
+
+      const updatedList = cuentasBancarias.map((c) =>
+        c.id === cuentaId ? { ...c, qrUrl: uploadRes.qrUrl } : c
+      )
+      setCuentasBancarias(updatedList)
+
+      const saveRes = await saveAdminEcosystemBankAccountsAction(updatedList)
+      if (saveRes.success) {
+        const targetBanco = updatedList.find((c) => c.id === cuentaId)?.banco || "la cuenta"
+        showToastCuentas(
+          "success",
+          `Código QR de ${targetBanco} cargado y guardado automáticamente en todo el ecosistema.`
+        )
+      } else {
+        showToastCuentas(
+          "error",
+          saveRes.error || "El QR se cargó en pantalla, pero ocurrió un error al persistirlo."
+        )
+      }
+    } catch (err: unknown) {
+      showToastCuentas(
+        "error",
+        err instanceof Error ? err.message : "No se pudo procesar la imagen del código QR."
+      )
+    } finally {
+      setUploadingQrCuentaId(null)
+    }
+  }
+
+  const handleQuitarCuentaQr = async (cuentaId: string) => {
+    setUploadingQrCuentaId(cuentaId)
+    try {
+      const updatedList = cuentasBancarias.map((c) =>
+        c.id === cuentaId ? { ...c, qrUrl: undefined } : c
+      )
+      setCuentasBancarias(updatedList)
+      const saveRes = await saveAdminEcosystemBankAccountsAction(updatedList)
+      if (saveRes.success) {
+        showToastCuentas("success", "Imagen QR retirada y configuración actualizada.")
+      } else {
+        showToastCuentas("error", saveRes.error || "No se pudo actualizar la cuenta.")
+      }
+    } finally {
+      setUploadingQrCuentaId(null)
+    }
+  }
+
+  const handleOpenQrInNewTab = (cta: CuentaBancariaEmpresa, e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!cta.qrUrl) return
+    if (cta.qrUrl.startsWith("data:")) {
+      e.preventDefault()
+      setQrModalPreview({
+        banco: cta.banco || "Cuenta Oficial",
+        beneficiario: cta.beneficiario || "GRUPO SARA",
+        numeroCuenta: cta.numeroCuenta || "",
+        qrUrl: cta.qrUrl,
+      })
+    }
   }
 
   const changeTheme = async (themeClass: string) => {
@@ -303,7 +430,7 @@ export default function ConfiguracionPage() {
       .upload(filePath, file)
 
     if (uploadError) {
-      alert("Error subiendo la imagen: " + uploadError.message)
+      showToastGeneral("error", "Error subiendo la imagen: " + uploadError.message)
       setSaving(false)
       return
     }
@@ -318,6 +445,7 @@ export default function ConfiguracionPage() {
 
   const handleSave = async () => {
     setSaving(true)
+    setAvisoGeneral(null)
     let finalLogos: LogosEmpresa = { ...logos }
     const logoKeys: (keyof LogosEmpresa)[] = ['grupo_sara', 'constructora', 'inmobiliaria', 'stays', 'apu', 'compras', 'fletes', 'talento', 'fintech', 'facturacion']
 
@@ -334,7 +462,7 @@ export default function ConfiguracionPage() {
           .upload(filePath, file, { upsert: true })
 
         if (uploadError) {
-          alert(`Error subiendo el logo de ${key}: ` + uploadError.message)
+          showToastGeneral("error", `Error subiendo el logo de ${key}: ${uploadError.message}`)
         } else {
           const { data: { publicUrl } } = supabase.storage
             .from('sara-assets')
@@ -366,9 +494,15 @@ export default function ConfiguracionPage() {
 
     setSaving(false)
     if (error || !bankSaved || !logosSaved) {
-      alert("Aviso al guardar: " + (error?.message || "Algunos cambios no se guardaron correctamente. Por favor verifica la conexión."))
+      showToastGeneral(
+        "error",
+        "Aviso al guardar: " + (error?.message || "Algunos cambios no se guardaron correctamente. Verifica tu sesión administrativa.")
+      )
     } else {
-      alert("¡Configuración general, cuentas bancarias y logotipos del ecosistema actualizados con éxito!")
+      showToastGeneral(
+        "success",
+        "¡Configuración general, cuentas bancarias con QR y logotipos del ecosistema actualizados con éxito!"
+      )
     }
   }
 
@@ -388,14 +522,42 @@ export default function ConfiguracionPage() {
           <p className="text-gray-500">Administra la información de contacto, redes sociales y el equipo directivo de la empresa.</p>
         </div>
         <button 
+          type="button"
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-2 bg-brand-sage text-brand-dark px-6 py-2.5 rounded-lg font-bold hover:bg-[#d64e0a] hover:text-white transition-colors disabled:opacity-50"
+          className="min-h-[44px] flex items-center gap-2 bg-brand-sage text-brand-dark px-6 py-2.5 rounded-lg font-bold hover:bg-[#d64e0a] hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
         >
           {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
           {saving ? 'Guardando...' : 'Guardar Cambios'}
         </button>
       </div>
+
+      {avisoGeneral && (
+        <div
+          className={`p-4 rounded-xl border flex items-center justify-between gap-3 animate-in fade-in ${
+            avisoGeneral.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-amber-50 border-amber-300 text-amber-900"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+            {avisoGeneral.type === "success" ? (
+              <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle size={18} className="text-amber-600 shrink-0" />
+            )}
+            <span>{avisoGeneral.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAvisoGeneral(null)}
+            aria-label="Cerrar notificación"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* ============================================================ */}
       {/* SECCI�N IDENTIDAD VISUAL: GRUPO SARA & UNIDADES DE NEGOCIO */}
@@ -1204,27 +1366,79 @@ export default function ConfiguracionPage() {
       {/* SECCI�N: CUENTAS BANCARIAS DE LA EMPRESA (AIRBNB & RESERVAS) */}
       {/* ============================================================ */}
       <div className="bg-white rounded-xl shadow border border-gray-200 border-t-4 border-t-amber-500 p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-gray-100 pb-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
               <Building size={20} />
             </div>
             <div>
               <h2 className="text-xl font-bold text-gray-800">Cuentas Bancarias para Cobros & Reservas</h2>
-              <p className="text-xs text-gray-500">
-                Configura los datos de las cuentas bancarias que los clientes visualizarán para transferencias al reservar en <strong>Airbnb</strong>, comprar en <strong>Inmobiliaria</strong> o suscribirse a <strong>SaaS APU</strong>.
+              <p className="text-xs text-gray-500 leading-relaxed mt-0.5">
+                Configura las cuentas oficiales y códigos QR que se sincronizan en vivo para recargas de billetera en{" "}
+                <strong className="text-amber-700">Sara-Viajes (GoBee)</strong>, reservas en{" "}
+                <strong>Airbnb (Sara Stays)</strong>, compras en <strong>Inmobiliaria</strong> y suscripciones en{" "}
+                <strong>SaaS APU</strong>.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleAddCuenta}
-            className="px-4 py-2 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto"
-          >
-            <Plus size={15} /> Agregar Cuenta Bancaria
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={handleAddCuenta}
+              className="min-h-[44px] px-4 py-2 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus size={15} /> Agregar Cuenta Bancaria
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGuardarCuentasBancariasDirecto}
+              disabled={savingCuentas}
+              className="min-h-[44px] px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {savingCuentas ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>Guardando...</span>
+                </>
+              ) : (
+                <>
+                  <Save size={15} />
+                  <span>Guardar Cuentas Bancarias</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Notificación Toast Visual de Cuentas Bancarias & QR */}
+        {avisoCuentasBancarias && (
+          <div
+            className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 animate-in fade-in ${
+              avisoCuentasBancarias.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                : "bg-red-50 border-red-200 text-red-900"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 text-xs font-semibold">
+              {avisoCuentasBancarias.type === "success" ? (
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle size={16} className="text-red-600 shrink-0" />
+              )}
+              <span>{avisoCuentasBancarias.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAvisoCuentasBancarias(null)}
+              aria-label="Cerrar notificación de cuentas"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Lista de Cuentas */}
         <div className="space-y-4">
@@ -1252,7 +1466,7 @@ export default function ConfiguracionPage() {
                     value={cta.banco}
                     placeholder="Ej. Banco Pichincha"
                     onChange={(e) => handleCuentaChange(cta.id, "banco", e.target.value)}
-                    className="w-full text-xs font-bold p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] text-xs font-bold px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
@@ -1261,8 +1475,14 @@ export default function ConfiguracionPage() {
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Tipo de Cta</label>
                   <select
                     value={cta.tipoCuenta}
-                    onChange={(e) => handleCuentaChange(cta.id, "tipoCuenta", e.target.value as any)}
-                    className="w-full text-xs font-bold p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    onChange={(e) =>
+                      handleCuentaChange(
+                        cta.id,
+                        "tipoCuenta",
+                        e.target.value === "Ahorros" ? "Ahorros" : "Corriente"
+                      )
+                    }
+                    className="w-full min-h-[44px] text-xs font-bold px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   >
                     <option value="Corriente">Cta. Corriente</option>
                     <option value="Ahorros">Cta. de Ahorros</option>
@@ -1277,7 +1497,7 @@ export default function ConfiguracionPage() {
                     value={cta.numeroCuenta}
                     placeholder="Ej. 2100239485"
                     onChange={(e) => handleCuentaChange(cta.id, "numeroCuenta", e.target.value)}
-                    className="w-full text-xs font-mono font-bold p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] text-xs font-mono tabular-nums font-bold px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
@@ -1289,7 +1509,7 @@ export default function ConfiguracionPage() {
                     value={cta.cedulaRuc}
                     placeholder="Ej. 0190458923001"
                     onChange={(e) => handleCuentaChange(cta.id, "cedulaRuc", e.target.value)}
-                    className="w-full text-xs font-mono font-bold p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] text-xs font-mono tabular-nums font-bold px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
               </div>
@@ -1303,7 +1523,7 @@ export default function ConfiguracionPage() {
                     value={cta.beneficiario}
                     placeholder="Ej. SARA CONSTRUCTORA CIA. LTDA."
                     onChange={(e) => handleCuentaChange(cta.id, "beneficiario", e.target.value)}
-                    className="w-full text-xs font-medium p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] text-xs font-medium px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
@@ -1315,52 +1535,109 @@ export default function ConfiguracionPage() {
                     value={cta.correoComprobantes || ""}
                     placeholder="Ej. pagos@saraconstructora.com"
                     onChange={(e) => handleCuentaChange(cta.id, "correoComprobantes", e.target.value)}
-                    className="w-full text-xs font-medium p-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] text-xs font-medium px-3 py-2 bg-white rounded-lg border border-gray-300 outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
-                  {/* Código QR */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Código QR de Pago</label>
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0]
-                            if (!file) return
-                            try {
-                              const { createClient } = await import("@/lib/supabase/client")
-                              const supabase = createClient()
-                              const fileExt = file.name.split('.').pop()
-                              const fileName = `qr-${cta.id}-${Date.now()}.${fileExt}`
-                              
-                              // Asumimos que guardamos en sara-assets/qrs
-                              const { error: uploadErr } = await supabase.storage.from('sara-assets').upload(`qrs/${fileName}`, file)
-                              if (uploadErr) throw uploadErr
-                              
-                              const { data } = supabase.storage.from('sara-assets').getPublicUrl(`qrs/${fileName}`)
-                              handleCuentaChange(cta.id, "qrUrl", data.publicUrl)
-                            } catch (err) {
-                              console.error("Error subiendo QR", err)
-                              alert("No se pudo subir la imagen del QR.")
-                            }
-                          }}
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                        />
-                        <div className="w-full text-xs font-bold p-2 bg-white rounded-lg border border-dashed border-amber-300 text-amber-700 flex items-center justify-center gap-2 hover:bg-amber-50 transition-colors">
-                          <Upload size={14} />
-                          {cta.qrUrl ? "Cambiar Imagen QR" : "Subir Imagen QR"}
+              </div>
+
+              {/* Bloque Destacado: CÓDIGO QR DE PAGO CON VISTA PREVIA CLARA */}
+              <div className="rounded-xl bg-white border border-amber-200/90 p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                {cta.qrUrl ? (
+                  <div className="flex flex-col items-center gap-1.5 shrink-0">
+                    <div className="bg-white p-2.5 rounded-xl border-2 border-amber-300 shadow-sm w-32 h-32 flex items-center justify-center relative overflow-hidden">
+                      {uploadingQrCuentaId === cta.id && (
+                        <div className="absolute inset-0 bg-white/85 flex items-center justify-center z-10">
+                          <Loader2 size={22} className="animate-spin text-amber-600" />
                         </div>
-                      </div>
-                      {cta.qrUrl && (
-                        <a href={cta.qrUrl} target="_blank" className="p-2 border border-gray-200 rounded-lg bg-gray-50 hover:bg-gray-100 text-gray-600" title="Ver QR">
-                          <LinkIcon size={14} />
-                        </a>
                       )}
+                      <img
+                        src={cta.qrUrl}
+                        alt={`Código QR de pago ${cta.banco}`}
+                        className="w-full h-full object-contain"
+                      />
                     </div>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      <CheckCircle2 size={11} className="text-emerald-600" />
+                      Vista previa QR Activo
+                    </span>
+                  </div>
+                ) : (
+                  <div className="w-32 h-32 rounded-xl border-2 border-dashed border-gray-300 bg-slate-50 flex flex-col items-center justify-center gap-1.5 p-2 text-center shrink-0">
+                    {uploadingQrCuentaId === cta.id ? (
+                      <>
+                        <Loader2 size={22} className="animate-spin text-amber-600" />
+                        <span className="text-[10px] font-bold text-amber-700">Subiendo QR...</span>
+                      </>
+                    ) : (
+                      <>
+                        <QrCode size={26} className="text-gray-300" />
+                        <span className="text-[11px] font-bold text-gray-400 leading-tight">Sin QR cargado</span>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex-1 space-y-2.5 w-full">
+                  <div>
+                    <label className="block text-xs font-extrabold text-gray-800 uppercase tracking-wide">
+                      Código QR de Pago Oficial ({cta.banco || "Banco"})
+                    </label>
+                    <p className="text-[11px] text-gray-500 leading-relaxed mt-0.5">
+                      Sube la imagen oficial de DeUna!, Peigo, PayPhone o Banca Móvil. Al subirla se persiste automáticamente en la base de datos y se sincroniza al instante con la pasarela de{" "}
+                      <strong>Sara-Viajes (GoBee)</strong>.
+                    </p>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="relative min-h-[44px] px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-dashed border-amber-400 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingQrCuentaId === cta.id}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          e.currentTarget.value = ""
+                          if (file) {
+                            handleUploadCuentaQr(cta.id, file)
+                          }
+                        }}
+                        className="sr-only"
+                      />
+                      {uploadingQrCuentaId === cta.id ? (
+                        <Loader2 size={14} className="animate-spin text-amber-700" />
+                      ) : (
+                        <Upload size={14} className="text-amber-700" />
+                      )}
+                      <span>{cta.qrUrl ? "Cambiar Imagen QR" : "Subir Imagen QR"}</span>
+                    </label>
+
+                    {cta.qrUrl && (
+                      <>
+                        <a
+                          href={cta.qrUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => handleOpenQrInNewTab(cta, e)}
+                          className="min-h-[44px] px-3.5 py-2 border border-gray-200 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                          title="Abrir o ampliar código QR en nueva pestaña"
+                        >
+                          <ExternalLink size={14} />
+                          <span>Ampliar en nueva pestaña</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          disabled={uploadingQrCuentaId === cta.id}
+                          onClick={() => handleQuitarCuentaQr(cta.id)}
+                          className="min-h-[44px] px-3.5 py-2 border border-red-200 rounded-xl bg-red-50/70 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 size={14} />
+                          <span>Quitar QR</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           ))}
@@ -1713,6 +1990,49 @@ export default function ConfiguracionPage() {
         onClose={() => setCanvaModalOpen(false)}
         onApplyPalette={handleApplyCanvaPalette}
       />
+
+      {/* Modal de Vista Ampliada de Código QR */}
+      {qrModalPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Vista ampliada QR ${qrModalPreview.banco}`}
+          className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setQrModalPreview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center border border-amber-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+              <div className="text-left">
+                <h3 className="text-sm font-black text-gray-900">{qrModalPreview.banco}</h3>
+                <p className="text-[11px] font-mono tabular-nums text-gray-500">
+                  Cta. {qrModalPreview.numeroCuenta || "Oficial"} · {qrModalPreview.beneficiario}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalPreview(null)}
+                aria-label="Cerrar vista previa QR"
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-700 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border-2 border-amber-300 shadow-inner mx-auto w-64 h-64 flex items-center justify-center">
+              <img
+                src={qrModalPreview.qrUrl}
+                alt={`QR ampliado ${qrModalPreview.banco}`}
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <p className="text-xs text-emerald-700 font-bold">
+              Vista previa QR Activo · Sincronizado en Pasarela GoBee
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

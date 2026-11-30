@@ -104,12 +104,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Si es un nuevo cliente, acreditar automáticamente su 1er Viaje Gratis ($2.50 USD) y notificación
+    // Si es un nuevo cliente, acreditar automáticamente su 1er Viaje Gratis vigente y notificación
     if (userRole !== 'transportista' && authData.user?.id) {
       await grantWelcomeFreeRideBonusServerOnly({
         userId: authData.user.id,
         email: cleanEmail,
         fullName: cleanNombre,
+        phone: cleanTelefono !== '0990000000' ? cleanTelefono : undefined,
       });
     }
 

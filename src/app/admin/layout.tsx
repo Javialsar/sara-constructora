@@ -152,9 +152,9 @@ export default function AdminLayout({
       ]
     },
     {
-      title: "GESTIÓN LOGÍSTICA (FLETES)",
+      title: "GESTIÓN VIAJES (GOBEE)",
       items: [
-        { href: "/admin/fletes", label: "SARA Fletes (Transporte)", icon: Truck },
+        { href: "/admin/fletes", label: "Sara-Viajes (GoBee)", icon: Truck },
       ]
     },
     {

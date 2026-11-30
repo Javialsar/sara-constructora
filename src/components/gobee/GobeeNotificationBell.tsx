@@ -1,15 +1,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Gift, Sparkles, X, ArrowRight } from 'lucide-react';
+import { Bell, Gift, Sparkles, X, ArrowRight, MapPin } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { DEFAULT_GOBEE_PROMOS } from '@/lib/gobee/gobeeWalletConstants';
+import {
+  formatZoneLabel,
+  inferEcuadorZoneFromCoords,
+} from '@/lib/gobee/ecuadorGeoCatalog';
+import { getActiveZonedNotificationsForBellAction } from '@/app/actions/gobeeNotificationsActions';
 
 export interface GobeeNotificationItem {
   id: string;
   title: string;
   message: string;
   createdAt: string;
+  zoneLabel?: string;
   isPromo?: boolean;
   minRechargeUSD?: number;
   bonusUSD?: number;
@@ -24,7 +30,26 @@ export interface GobeeNotificationBellProps {
 
 const READ_STORAGE_KEY = 'gobee_read_notifications_v1';
 
-function buildBasePromos(role: 'cliente' | 'conductor'): GobeeNotificationItem[] {
+function detectStoredUserZone(): { pais: string; provincia?: string; ciudad?: string } {
+  if (typeof window === 'undefined') return { pais: 'Ecuador' };
+  try {
+    // Leer última posición GPS persistida por el módulo GoBee si existe
+    const rawPos =
+      window.localStorage.getItem('sara_fletes_last_known_pos') ||
+      window.localStorage.getItem('sara_fletes_last_pos');
+    if (rawPos) {
+      const parsed = JSON.parse(rawPos) as { lat?: number; lng?: number };
+      if (typeof parsed?.lat === 'number' && typeof parsed?.lng === 'number') {
+        return inferEcuadorZoneFromCoords(parsed.lat, parsed.lng);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { pais: 'Ecuador' };
+}
+
+function buildFallbackItems(role: 'cliente' | 'conductor'): GobeeNotificationItem[] {
   if (role === 'cliente') {
     return [
       {
@@ -33,6 +58,7 @@ function buildBasePromos(role: 'cliente' | 'conductor'): GobeeNotificationItem[]
         message:
           'Al crear tu cuenta de cliente tienes hasta $2.50 USD acreditados en tu Billetera GoBee para tu primer viaje.',
         createdAt: new Date().toISOString(),
+        zoneLabel: 'País: Ecuador',
         isPromo: true,
       },
       ...DEFAULT_GOBEE_PROMOS.map((p) => ({
@@ -40,6 +66,7 @@ function buildBasePromos(role: 'cliente' | 'conductor'): GobeeNotificationItem[]
         title: p.title,
         message: p.description,
         createdAt: p.createdAt,
+        zoneLabel: 'País: Ecuador',
         isPromo: true,
         minRechargeUSD: p.minRechargeUSD,
         bonusUSD: p.bonusUSD,
@@ -54,6 +81,7 @@ function buildBasePromos(role: 'cliente' | 'conductor'): GobeeNotificationItem[]
       message:
         'Cuando un pasajero te pague con Billetera GoBee, el monto neto (descontada la comisión) sube directo a tu Saldo de Retiro bancario.',
       createdAt: new Date().toISOString(),
+      zoneLabel: 'Todos (Global)',
     },
   ];
 }
@@ -64,7 +92,7 @@ export function GobeeNotificationBell({
   onOpenWalletWithPromo,
 }: GobeeNotificationBellProps) {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<GobeeNotificationItem[]>(() => buildBasePromos(role));
+  const [items, setItems] = useState<GobeeNotificationItem[]>(() => buildFallbackItems(role));
   const [readIds, setReadIds] = useState<Record<string, boolean>>({});
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -89,8 +117,30 @@ export function GobeeNotificationBell({
   }, []);
 
   const loadNotifications = useCallback(async () => {
-    const basePromos = buildBasePromos(role);
+    const fallbackPromos = buildFallbackItems(role);
     try {
+      const userZone = detectStoredUserZone();
+
+      // 1. Obtener notificaciones programadas y zonificadas activas en la ventana fechaInicio..fechaFin
+      const scheduledActive = await getActiveZonedNotificationsForBellAction({
+        role,
+        pais: userZone.pais,
+        provincia: userZone.provincia,
+        ciudad: userZone.ciudad,
+      });
+
+      const mappedScheduled: GobeeNotificationItem[] = scheduledActive.map((s) => ({
+        id: s.id,
+        title: s.titulo,
+        message: s.mensaje,
+        createdAt: s.createdAt,
+        zoneLabel: formatZoneLabel(s),
+        isPromo: Boolean(s.bonoRecargaMinUSD && s.bonoRegaloUSD),
+        minRechargeUSD: s.bonoRecargaMinUSD,
+        bonusUSD: s.bonoRegaloUSD,
+      }));
+
+      // 2. Obtener también notificaciones directas de notificaciones_globales (ej. bono de bienvenida personal)
       const supabase = createClient();
       const {
         data: { user },
@@ -102,7 +152,7 @@ export function GobeeNotificationBell({
         .select('id, titulo, mensaje, created_at, destinatario_id, destinatario_tipo')
         .in('destinatario_tipo', [targetType, 'todos_gobee'])
         .order('created_at', { ascending: false })
-        .limit(12);
+        .limit(8);
 
       const filteredDb: GobeeNotificationItem[] = (data || [])
         .filter((row) => !row.destinatario_id || (user && row.destinatario_id === user.id))
@@ -113,15 +163,21 @@ export function GobeeNotificationBell({
           createdAt: String(row.created_at || new Date().toISOString()),
           isPromo:
             String(row.titulo || '').toLowerCase().includes('recarga') ||
-            String(row.titulo || '').includes('🎁') ||
-            String(row.titulo || '').includes('🎄'),
-          minRechargeUSD: 10,
-          bonusUSD: 3,
+            String(row.titulo || '').includes('🎁'),
         }));
 
-      setItems([...filteredDb, ...basePromos]);
+      // Combinar sin duplicados priorizando las programadas/zonificadas vigentes
+      const combined = [...mappedScheduled, ...filteredDb];
+      if (combined.length === 0) {
+        setItems(fallbackPromos);
+      } else {
+        // Mantener bono 1er viaje gratis visible para clientes nuevos
+        const welcome =
+          role === 'cliente' ? [fallbackPromos[0]] : [];
+        setItems([...combined, ...welcome]);
+      }
     } catch {
-      setItems(basePromos);
+      setItems(fallbackPromos);
     }
   }, [role]);
 
@@ -129,11 +185,12 @@ export function GobeeNotificationBell({
     loadNotifications();
 
     if (typeof window === 'undefined') return;
-    const onFocus = () => {
-      loadNotifications();
-    };
+    const onFocus = () => loadNotifications();
+    // Re-evaluar automáticamente cada 60s por si inicia o termina una campaña programada
+    const interval = setInterval(loadNotifications, 60000);
     window.addEventListener('focus', onFocus);
     return () => {
+      clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
   }, [loadNotifications]);
@@ -218,9 +275,19 @@ export function GobeeNotificationBell({
               >
                 <div className="flex items-start gap-2">
                   <Gift className="w-4 h-4 text-[#FDBE3B] shrink-0 mt-0.5" />
-                  <div className="space-y-1 min-w-0">
-                    <h4 className="text-xs font-extrabold text-white leading-snug">{item.title}</h4>
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-extrabold text-white leading-snug">
+                        {item.title}
+                      </h4>
+                    </div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">{item.message}</p>
+                    {item.zoneLabel && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-300/90 pt-0.5">
+                        <MapPin className="w-2.5 h-2.5" />
+                        {item.zoneLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
 

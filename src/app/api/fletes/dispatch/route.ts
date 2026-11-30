@@ -101,6 +101,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    await requireServerAuth(req);
     const admin = createAdminClient();
     const body = await req.json().catch(() => null);
     if (!body || !body.origen || !body.destino) {

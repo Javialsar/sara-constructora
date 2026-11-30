@@ -55,6 +55,14 @@ import { useFletesFormPersistence } from '@/lib/fletes/useFletesFormPersistence'
 import { SaraGuiaRemisionService } from '@/lib/services/saraGuiaRemisionService';
 import { SaraMtopBalanzasService } from '@/lib/services/saraMtopBalanzasService';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
+import {
+  clearGobeePendingRide,
+  readGobeePendingRide,
+  saveGobeePendingRide,
+  type GobeePendingRideSnapshot,
+} from '@/lib/fletes/profilePreference';
 import ModuloIntroSplash from '@/components/ui/ModuloIntroSplash';
 import { 
   createFletesSolicitud, 
@@ -166,9 +174,52 @@ export interface DriverOffer {
 }
 
 export default function SaraFletesEngine() {
+  const router = useRouter();
   
   const [serviceType, setServiceType] = useState<MultimodalVerticalKey>('fletes');
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+
+  // Estado real del pasajero autenticado en Supabase Auth
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    email: string;
+    name: string;
+    phone?: string;
+  } | null>(null);
+  const authUserRef = useRef<{
+    id: string;
+    email: string;
+    name: string;
+    phone?: string;
+  } | null>(null);
+
+  // Contexto inicial de restauración post-autenticación (?resumeRide=1 o gobee_pending_ride_v1 < 30 min)
+  const initialRestoreRef = useRef<{
+    evaluated: boolean;
+    preserveRoute: boolean;
+    pendingRide: GobeePendingRideSnapshot | null;
+  }>({ evaluated: false, preserveRoute: false, pendingRide: null });
+
+  const getInitialRestoreState = useCallback(() => {
+    if (initialRestoreRef.current.evaluated || typeof window === 'undefined') {
+      return initialRestoreRef.current;
+    }
+    const qs = new URLSearchParams(window.location.search);
+    const isResumeUrl = qs.get('resumeRide') === '1';
+    const hasDeepLinkRoute = Boolean(
+      qs.get('destino') || qs.get('autoQuote') === '1' || qs.get('tab') === 'renta'
+    );
+    const pendingRide = readGobeePendingRide();
+    if (pendingRide) {
+      clearGobeePendingRide();
+    }
+    initialRestoreRef.current = {
+      evaluated: true,
+      preserveRoute: isResumeUrl || hasDeepLinkRoute || Boolean(pendingRide),
+      pendingRide,
+    };
+    return initialRestoreRef.current;
+  }, []);
   
   // 1. Geolocalización 100% real en tiempo real (sin anclar a ninguna ciudad fija)
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
@@ -488,14 +539,18 @@ export default function SaraFletesEngine() {
   // En móvil arranca compacto (estilo DiDi / Uber: 69% mapa libre + hoja inferior limpia)
   const [bottomSheetLevel, setBottomSheetLevel] = useState<'peek' | 'half' | 'full'>('peek');
 
-  // Encerar siempre al ingresar al módulo del cliente: no restaurar rutas ni destinos de viajes anteriores
+  // Encerar al ingresar al módulo del cliente, SALVO cuando viene con ?resumeRide=1,
+  // autoQuote=1 o existe una ruta cotizada reciente (< 30 min) en sessionStorage ('gobee_pending_ride_v1').
   useEffect(() => {
     if (draftLoaded) {
+      const { preserveRoute } = getInitialRestoreState();
       resetDraft();
-      setDestinationText('');
-      setDestinationPoint(null);
-      destinationPointRef.current = null;
-      setRutaCalculada(null);
+      if (!preserveRoute) {
+        setDestinationText('');
+        setDestinationPoint(null);
+        destinationPointRef.current = null;
+        setRutaCalculada(null);
+      }
       setActiveFreight(null);
       setDriverOffers([]);
       setAssignedDriver(null);
@@ -510,13 +565,19 @@ export default function SaraFletesEngine() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftLoaded]);
 
+  const manualVehicleLockRef = useRef<boolean>(false);
+
   // Motor puro y reactivo de asignación de vehículo (Carga vs Tipo de Vehículo)
   const assignedVehicleInfo = useMemo(() => {
     return assignVehicleCategory(material, weight);
   }, [material, weight]);
 
-  // Sincronizar vehicleType automáticamente con la regla recomendada
+  // Sincronizar vehicleType automáticamente con la regla recomendada (respetando selección explícita restaurada)
   useEffect(() => {
+    if (manualVehicleLockRef.current) {
+      manualVehicleLockRef.current = false;
+      return;
+    }
     if (assignedVehicleInfo.category && assignedVehicleInfo.category !== vehicleType) {
       setVehicleType(assignedVehicleInfo.category);
     }
@@ -526,7 +587,7 @@ export default function SaraFletesEngine() {
   const [rentaDuracionTipo, setRentaDuracionTipo] = useState<'HORAS' | 'DIAS'>('HORAS');
   const [rentaDuracionValor, setRentaDuracionValor] = useState<number>(4);
   const [rentaConChofer, setRentaConChofer] = useState<boolean>(true);
-  const [rentaClienteNombre, setRentaClienteNombre] = useState('Ing. Residente de Obra');
+  const [rentaClienteNombre, setRentaClienteNombre] = useState('Pasajero GoBee');
   const [rentaClienteTelefono, setRentaClienteTelefono] = useState('0991234567');
   const [rentaLugarEntrega, setRentaLugarEntrega] = useState('Ferretería Central / Obra Cariamanga');
   const [cotizacionRenta, setCotizacionRenta] = useState<ResultadoRentaTemporal | null>(null);
@@ -534,8 +595,99 @@ export default function SaraFletesEngine() {
   const [isProcessingRenta, setIsProcessingRenta] = useState(false);
 
   // 5. Estados de negociación y despacho
-  const [clienteNombre, setClienteNombre] = useState('Ing. Marco Vivanco (Constructora SARA)');
+  const [clienteNombre, setClienteNombre] = useState('Pasajero GoBee');
   const [activeFreight, setActiveFreight] = useState<FreightRequest | null>(null);
+
+  // Sincronización viva con Supabase Auth (getUser + onAuthStateChange)
+  useEffect(() => {
+    const supabase = createClient();
+    let active = true;
+
+    const syncAuthUser = (
+      u: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null
+    ) => {
+      if (!active) return;
+      if (!u) {
+        authUserRef.current = null;
+        setAuthUser(null);
+        return;
+      }
+      const meta = (u.user_metadata || {}) as Record<string, unknown>;
+      const resolvedName =
+        String(meta.full_name || meta.nombre || meta.name || '').trim() ||
+        (u.email ? u.email.split('@')[0] : 'Pasajero GoBee');
+      const resolvedPhone = String(meta.telefono || meta.phone || '').trim() || undefined;
+      const nextUser = {
+        id: u.id,
+        email: u.email || '',
+        name: resolvedName,
+        phone: resolvedPhone,
+      };
+      authUserRef.current = nextUser;
+      setAuthUser(nextUser);
+      setClienteNombre(resolvedName);
+      setRentaClienteNombre(resolvedName);
+      if (resolvedPhone) {
+        setRentaClienteTelefono(resolvedPhone);
+      }
+    };
+
+    supabase.auth
+      .getUser()
+      .then(({ data }) => syncAuthUser(data?.user ?? null))
+      .catch(() => {});
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncAuthUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Guardián de intercepción inteligente al solicitar viaje sin autenticarse
+  const ensureAuthenticatedPassenger = useCallback(
+    async (
+      snapshot: Omit<GobeePendingRideSnapshot, 'savedAt'>
+    ): Promise<{ id: string; email: string; name: string; phone?: string } | null> => {
+      if (authUserRef.current) {
+        return authUserRef.current;
+      }
+      try {
+        const supabase = createClient();
+        const { data } = await supabase.auth.getUser();
+        if (data?.user) {
+          const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+          const resolvedName =
+            String(meta.full_name || meta.nombre || meta.name || '').trim() ||
+            (data.user.email ? data.user.email.split('@')[0] : 'Pasajero GoBee');
+          const resolvedPhone = String(meta.telefono || meta.phone || '').trim() || undefined;
+          const verified = {
+            id: data.user.id,
+            email: data.user.email || '',
+            name: resolvedName,
+            phone: resolvedPhone,
+          };
+          authUserRef.current = verified;
+          setAuthUser(verified);
+          setClienteNombre(resolvedName);
+          return verified;
+        }
+      } catch {}
+
+      saveGobeePendingRide(snapshot);
+      const nextPath = `/modulos/fletes?resumeRide=1&tab=${snapshot.serviceType}`;
+      router.push(
+        `/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
+          nextPath
+        )}`
+      );
+      return null;
+    },
+    [router]
+  );
 
   // Transición automática de la hoja inferior según el paso del viaje (Paso 1 -> Paso 2 -> Paso 3)
   useEffect(() => {
@@ -1045,7 +1197,7 @@ export default function SaraFletesEngine() {
           coordsDestino: pDestCoords,
           coordenadasRuta: rutaCalculada?.coordenadasRuta,
           codigoAcceso: activeFreight.accessCode || '',
-          clienteNombre: activeFreight.clienteNombre || 'Cliente SARA',
+          clienteNombre: activeFreight.clienteNombre || authUser?.name || clienteNombre || 'Pasajero GoBee',
           status: 'searching',
           timestamp: Date.now(),
         },
@@ -1215,7 +1367,8 @@ export default function SaraFletesEngine() {
     destinoTxt: string,
     vehiculo: CategoriaVehiculo,
     peso: number,
-    mat: string
+    mat: string,
+    preservedPriceUSD?: number | null
   ) => {
     setIsCalculatingRoute(true);
     try {
@@ -1273,12 +1426,20 @@ export default function SaraFletesEngine() {
           mat
         );
         setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
+        setProposedPrice(
+          typeof preservedPriceUSD === 'number' && preservedPriceUSD > 0
+            ? preservedPriceUSD
+            : tarifa.tarifaSugeridaUSD
+        );
       } else {
         const distAprox = 1.8;
         const tarifa = SaraFreightPricingService.calcularTarifa(distAprox, peso, vehiculo, mat);
         setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
+        setProposedPrice(
+          typeof preservedPriceUSD === 'number' && preservedPriceUSD > 0
+            ? preservedPriceUSD
+            : tarifa.tarifaSugeridaUSD
+        );
       }
     } catch (err) {
       console.error('Error calculando ruta o tarifa:', err);
@@ -1307,7 +1468,7 @@ export default function SaraFletesEngine() {
     getClientGobeeWalletAction()
       .then((res) => setClientWalletTotalUSD(res.totalDisponibleUSD))
       .catch(() => {});
-  }, []);
+  }, [authUser?.id]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1324,9 +1485,91 @@ export default function SaraFletesEngine() {
     const qs = new URLSearchParams(window.location.search);
     const tabParam = qs.get('tab');
     const installParam = qs.get('install') === '1';
+    const { pendingRide } = getInitialRestoreState();
 
     if (installParam) {
       setPwaInstallBanner(true);
+    }
+
+    // 1. Si existe un viaje cotizado pendiente reciente (< 30 min) o ?resumeRide=1, restaurar estado íntegro
+    if (pendingRide) {
+      const targetTab =
+        tabParam === 'viajes' ||
+        tabParam === 'mandaditos' ||
+        tabParam === 'fletes' ||
+        tabParam === 'renta'
+          ? tabParam
+          : pendingRide.serviceType;
+
+      setServiceType(targetTab);
+
+      let restoredVeh = vehicleType;
+      if (pendingRide.vehicleType && pendingRide.vehicleType in CATALOGO_VEHICULOS_SARA) {
+        restoredVeh = pendingRide.vehicleType as CategoriaVehiculo;
+        manualVehicleLockRef.current = true;
+        setVehicleType(restoredVeh);
+      }
+
+      const restoredMat = pendingRide.material || material;
+      const restoredWeight =
+        typeof pendingRide.weight === 'number' && pendingRide.weight > 0
+          ? pendingRide.weight
+          : weight;
+
+      if (pendingRide.material) setMaterial(pendingRide.material);
+      if (typeof pendingRide.weight === 'number' && pendingRide.weight > 0) {
+        setWeight(pendingRide.weight);
+      }
+
+      if (targetTab === 'renta' && pendingRide.rentaInit) {
+        setDeepLinkRentaInit(pendingRide.rentaInit);
+        setBottomSheetLevel('half');
+        return;
+      }
+
+      if (
+        pendingRide.originText &&
+        pendingRide.originText !== 'Detectando tu ubicación GPS...'
+      ) {
+        originLockedByMapRef.current = true;
+        setOriginText(pendingRide.originText);
+      }
+      if (pendingRide.originPoint) {
+        originLockedByMapRef.current = true;
+        originPointRef.current = pendingRide.originPoint;
+        setOriginPoint(pendingRide.originPoint);
+      }
+
+      if (pendingRide.destinationText) {
+        setDestinationText(pendingRide.destinationText);
+      }
+      if (pendingRide.destinationPoint) {
+        destLockedByMapRef.current = true;
+        destinationPointRef.current = pendingRide.destinationPoint;
+        setDestinationPoint(pendingRide.destinationPoint);
+      }
+
+      if (typeof pendingRide.proposedPrice === 'number' && pendingRide.proposedPrice > 0) {
+        setProposedPrice(pendingRide.proposedPrice);
+        if (targetTab === 'fletes') {
+          setActiveStep(3);
+        }
+      }
+
+      if (pendingRide.destinationText) {
+        setBottomSheetLevel('half');
+        setTimeout(() => {
+          resolverRutaYTarifa(
+            pendingRide.originText || originText,
+            pendingRide.destinationText,
+            restoredVeh,
+            restoredWeight,
+            restoredMat,
+            pendingRide.proposedPrice
+          );
+        }, 180);
+      }
+      return;
     }
 
     if (
@@ -1611,7 +1854,7 @@ export default function SaraFletesEngine() {
     return { percent: p, label: `Baja (${p}%)`, color: 'text-rose-400 bg-rose-500/20 border-rose-500/30' };
   }, [tarifaEstimada, proposedPrice]);
 
-  // Solicitar el flete (Modo Flete Directo con emisión en tiempo real)
+  // Solicitar el flete (Modo Flete Directo con emisión en tiempo real e intercepción de sesión)
   const handlePedirFlete = async () => {
     const orig = originText || 'Mi Ubicación Actual (GPS)';
     let dest = destinationText;
@@ -1622,13 +1865,31 @@ export default function SaraFletesEngine() {
 
     const distKm = rutaCalculada?.distanciaKm || 1.8;
     const durMin = rutaCalculada?.duracionMinutos || 8;
-    const tarifa = tarifaEstimada || SaraFreightPricingService.calcularTarifa(distKm, weight, vehicleType, material);
+    const tarifa =
+      tarifaEstimada ||
+      SaraFreightPricingService.calcularTarifa(distKm, weight, vehicleType, material);
     if (!tarifaEstimada) {
       setTarifaEstimada(tarifa);
     }
 
     const precioBase = proposedPrice || tarifa.tarifaSugeridaUSD;
     const precioFinal = +(precioBase + costoEstibaUSD).toFixed(2);
+
+    // Interceptar si el pasajero/cliente aún no está autenticado
+    const verifiedUser = await ensureAuthenticatedPassenger({
+      serviceType,
+      originText: orig,
+      destinationText: dest,
+      originPoint,
+      destinationPoint,
+      vehicleType,
+      proposedPrice: precioFinal,
+      material,
+      weight,
+    });
+    if (!verifiedUser) return;
+
+    const realPassengerName = verifiedUser.name || clienteNombre || 'Pasajero GoBee';
     const asignadoId = 'FLT-' + Math.floor(1000 + Math.random() * 9000);
     const code = generateAccessCode();
 
@@ -1644,6 +1905,7 @@ export default function SaraFletesEngine() {
         tipoVehiculo: vehicleType,
         material,
         codigoAcceso: code,
+        clienteNombre: realPassengerName,
         coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
       }),
@@ -1660,7 +1922,8 @@ export default function SaraFletesEngine() {
       status: 'searching',
       accessCode: code,
       distanciaKm: distKm,
-      duracionMinutos: durMin
+      duracionMinutos: durMin,
+      clienteNombre: realPassengerName,
     });
 
     // Emisión en tiempo real en canal de transportistas SARA
@@ -1668,8 +1931,8 @@ export default function SaraFletesEngine() {
       type: 'NUEVA_SOLICITUD_FLETE',
       payload: {
         id: asignadoId,
-        origen: originText,
-        destino: destinationText,
+        origen: orig,
+        destino: dest,
         material,
         pesoTon: weight,
         tipoVehiculo: vehicleType,
@@ -1680,7 +1943,7 @@ export default function SaraFletesEngine() {
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.3210, -79.5620],
         coordenadasRuta: rutaCalculada?.coordenadasRuta,
         codigoAcceso: code,
-        clienteNombre: clienteNombre || 'Ing. Marco Vivanco (Constructora SARA)',
+        clienteNombre: realPassengerName,
         status: 'searching',
         timestamp: Date.now(),
         guiaRemision: guiaRemisionClave ? {
@@ -1708,6 +1971,22 @@ export default function SaraFletesEngine() {
     const distMeters = Math.max(180, Math.round((latDiff + lngDiff) * 111000));
     const etaMin = Math.max(2, Math.round(distMeters / 150));
     const price = proposedPrice || (tarifaEstimada?.tarifaSugeridaUSD || 3.50);
+
+    // Interceptar si el pasajero/cliente aún no está autenticado
+    const verifiedUser = await ensureAuthenticatedPassenger({
+      serviceType,
+      originText: orig,
+      destinationText: dest,
+      originPoint,
+      destinationPoint,
+      vehicleType: veh.tipoVehiculo,
+      proposedPrice: price,
+      material,
+      weight,
+    });
+    if (!verifiedUser) return;
+
+    const realPassengerName = verifiedUser.name || clienteNombre || 'Pasajero GoBee';
 
     const directOffer: DriverOffer = {
       id: `DIRECT-${veh.id}`,
@@ -1750,7 +2029,8 @@ export default function SaraFletesEngine() {
       status: 'searching',
       accessCode: code,
       distanciaKm: distKm,
-      duracionMinutos: durMin
+      duracionMinutos: durMin,
+      clienteNombre: realPassengerName,
     });
 
     setDriverOffers([directOffer]);
@@ -1771,7 +2051,7 @@ export default function SaraFletesEngine() {
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.3210, -79.5620],
         coordenadasRuta: rutaCalculada?.coordenadasRuta,
         codigoAcceso: code,
-        clienteNombre: clienteNombre || 'Ing. Marco Vivanco (Constructora SARA)',
+        clienteNombre: realPassengerName,
         status: 'searching',
         timestamp: Date.now()
       }
@@ -1799,7 +2079,8 @@ export default function SaraFletesEngine() {
           plate: offer.plate,
           codigoAcceso: activeFreight.accessCode || '0000',
           precioAcordado: offer.offeredPrice,
-          clienteNombre: activeFreight.clienteNombre || clienteNombre || 'Ing. Marco Vivanco (Constructora SARA)',
+          clienteNombre:
+            activeFreight.clienteNombre || authUser?.name || clienteNombre || 'Pasajero GoBee',
           origen: activeFreight.origin || originText,
           destino: activeFreight.destination || destinationText,
           coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : (userLocation || [-4.3285, -79.5560]),
@@ -1865,10 +2146,42 @@ export default function SaraFletesEngine() {
 
         {/* Acciones de sesión del cliente (sin enlaces cruzados a conductor) */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {authUser ? (
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-bold text-slate-200">
+              <span className="w-5 h-5 rounded-full bg-[#FDBE3B] text-[#111827] font-black text-[10px] flex items-center justify-center uppercase">
+                {authUser.name.charAt(0)}
+              </span>
+              <span className="max-w-[110px] truncate">{authUser.name.split(' ')[0]}</span>
+            </span>
+          ) : (
+            <Link
+              href={`/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
+                `/modulos/fletes?resumeRide=1&tab=${serviceType}`
+              )}`}
+              onClick={() => {
+                if (destinationText) {
+                  saveGobeePendingRide({
+                    serviceType,
+                    originText,
+                    destinationText,
+                    originPoint,
+                    destinationPoint,
+                    vehicleType,
+                    proposedPrice,
+                    material,
+                    weight,
+                  });
+                }
+              }}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black transition-colors"
+            >
+              <span>Ingresar · Bono</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setIsExitModalOpen(true)}
-            className="min-h-[38px] text-slate-300 hover:text-white text-xs px-3 py-1.5 rounded-xl border border-slate-700 hover:border-slate-500 bg-slate-950/60 font-bold transition-colors cursor-pointer"
+            className="min-h-[44px] text-slate-300 hover:text-white text-xs px-3 py-1.5 rounded-xl border border-slate-700 hover:border-slate-500 bg-slate-950/60 font-bold transition-colors cursor-pointer"
           >
             Salir
           </button>
@@ -2325,21 +2638,44 @@ export default function SaraFletesEngine() {
                         origenNombre={originText || 'Mi Ubicación Actual'}
                         destinoNombre={destinationText || 'Destino en Cariamanga'}
                         isRequesting={false}
-                        onRequestConfirm={(params) => {
+                        onRequestConfirm={async (params) => {
+                          const selectedVehCategory: CategoriaVehiculo =
+                            params.vehiculoId && params.vehiculoId in CATALOGO_VEHICULOS_SARA
+                              ? (params.vehiculoId as CategoriaVehiculo)
+                              : vehicleType;
+
+                          // Interceptar si el pasajero entró al mapa sin autenticarse
+                          const verifiedUser = await ensureAuthenticatedPassenger({
+                            serviceType,
+                            originText: originText || 'Mi Ubicación GPS',
+                            destinationText: destinationText || 'Destino Seleccionado',
+                            originPoint,
+                            destinationPoint,
+                            vehicleType: selectedVehCategory,
+                            proposedPrice: params.tarifaUSD,
+                          });
+                          if (!verifiedUser) return;
+
+                          const realPassengerName =
+                            verifiedUser.name || clienteNombre || 'Pasajero GoBee';
+
                           // Iniciar solicitud inmediata para viajes o mandaditos
                           const simulatedReq: FreightRequest = {
                             id: `SARA-${serviceType.toUpperCase()}-${Date.now().toString().slice(-5)}`,
                             origin: originText || 'Mi Ubicación GPS',
                             destination: destinationText || 'Destino Seleccionado',
-                            material: serviceType === 'viajes' ? `Viaje de ${params.pasajerosCount || 1} pasajero(s)` : `Mandadito: ${params.paqueteTipo || 'Paquete Express'}`,
+                            material:
+                              serviceType === 'viajes'
+                                ? `Viaje de ${params.pasajerosCount || 1} pasajero(s)`
+                                : `Mandadito: ${params.paqueteTipo || 'Paquete Express'}`,
                             weight: 0.1,
-                            vehicleType: 'PICKUP_1T',
+                            vehicleType: selectedVehCategory,
                             referencePrice: params.tarifaUSD,
                             status: 'searching',
                             accessCode: Math.floor(1000 + Math.random() * 9000).toString(),
                             distanciaKm: rutaCalculada?.distanciaKm || 3.2,
                             duracionMinutos: rutaCalculada?.duracionMinutos || 9,
-                            clienteNombre: 'Usuario SARA (Cariamanga)'
+                            clienteNombre: realPassengerName,
                           };
                           setActiveFreight(simulatedReq);
                           setProposedPrice(params.tarifaUSD);
@@ -2357,6 +2693,7 @@ export default function SaraFletesEngine() {
                               tipoVehiculo: params.vehiculoId || 'AUTO_SEDAN',
                               material: simulatedReq.material,
                               codigoAcceso: simulatedReq.accessCode,
+                              clienteNombre: realPassengerName,
                               coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
                               coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
                             }),
@@ -2372,7 +2709,7 @@ export default function SaraFletesEngine() {
                             destino: simulatedReq.destination,
                             material: simulatedReq.material,
                             pesoTon: 0.1,
-                            tipoVehiculo: 'PICKUP_1T',
+                            tipoVehiculo: selectedVehCategory,
                             tarifaOfertadaUSD: params.tarifaUSD,
                             distanciaKm: simulatedReq.distanciaKm || 3.2,
                             duracionMinutos: simulatedReq.duracionMinutos || 9,
@@ -2380,7 +2717,7 @@ export default function SaraFletesEngine() {
                             coordsDestino: pDestCoords,
                             coordenadasRuta: rutaCalculada?.coordenadasRuta,
                             codigoAcceso: simulatedReq.accessCode || '0000',
-                            clienteNombre: 'Usuario SARA (Cariamanga)',
+                            clienteNombre: realPassengerName,
                             status: 'searching',
                             timestamp: Date.now()
                           };

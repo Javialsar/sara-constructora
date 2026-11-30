@@ -36,6 +36,13 @@ import {
 } from '@/lib/services/saraFreightRoutingService';
 import type { CategoriaVehiculo } from '@/lib/services/saraFreightPricingService';
 import type { GobeeInitialSessionUser } from '@/lib/gobee/getGobeeServerSession';
+import { saveGobeePendingRide } from '@/lib/fletes/profilePreference';
+import { getPublicEffectiveGobeePromotionsAction } from '@/app/actions/gobeePromotionsActions';
+import {
+  DEFAULT_GOBEE_BASE_PROMOS_CONFIG,
+  resolveEffectiveGobeePromotions,
+  type EffectiveGobeePromotionsSnapshot,
+} from '@/lib/gobee/gobeePromotionsCatalog';
 import { GobeeHexLogo } from './GobeeHexLogo';
 import { GobeePublicNavbar, GobeePublicFooter } from './GobeePublicNavbar';
 
@@ -96,6 +103,23 @@ export default function GobeeLandingPortal({
   const [rentaConChofer, setRentaConChofer] = useState(false);
 
   const [iosGuideModal, setIosGuideModal] = useState<'cliente' | 'conductor' | null>(null);
+  const [effectivePromos, setEffectivePromos] = useState<EffectiveGobeePromotionsSnapshot>(() =>
+    resolveEffectiveGobeePromotions(DEFAULT_GOBEE_BASE_PROMOS_CONFIG, [])
+  );
+
+  useEffect(() => {
+    let active = true;
+    getPublicEffectiveGobeePromotionsAction()
+      .then((snapshot) => {
+        if (active && snapshot) {
+          setEffectivePromos(snapshot);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const originWrapRef = useRef<HTMLDivElement>(null);
   const destWrapRef = useRef<HTMLDivElement>(null);
@@ -238,9 +262,88 @@ export default function GobeeLandingPortal({
     setDestSelected(prevOrigSel);
   };
 
+  const persistHeroQuoteSnapshot = () => {
+    if (activeTab === 'renta') {
+      const city = rentaCiudad.trim() || 'Loja';
+      saveGobeePendingRide({
+        serviceType: 'renta',
+        originText: city,
+        destinationText: `Renta en ${city} (${
+          rentaModo === 'DIAS' ? `${rentaDesde} → ${rentaHasta}` : `${rentaHoras} horas`
+        })`,
+        originPoint: null,
+        destinationPoint: null,
+        vehicleType: 'PICKUP_1T',
+        rentaInit: {
+          ciudad: city,
+          modo: rentaModo,
+          desde: rentaDesde,
+          hasta: rentaHasta,
+          horas: rentaHoras,
+          chofer: rentaConChofer,
+          autoSearch: true,
+        },
+      });
+      return;
+    }
+
+    const origPoint = originSelected
+      ? {
+          nombre: originSelected.titulo,
+          lat: originSelected.lat,
+          lng: originSelected.lng,
+          ciudad: originSelected.ciudad || 'Ecuador',
+          provincia: originSelected.provincia || 'Ecuador',
+        }
+      : gpsCoords
+        ? {
+            nombre: originText.trim() || 'Mi ubicación actual (GPS)',
+            lat: gpsCoords[0],
+            lng: gpsCoords[1],
+            ciudad: 'Ecuador',
+            provincia: 'Ecuador',
+          }
+        : null;
+
+    const destPoint = destSelected
+      ? {
+          nombre: destSelected.titulo,
+          lat: destSelected.lat,
+          lng: destSelected.lng,
+          ciudad: destSelected.ciudad || 'Ecuador',
+          provincia: destSelected.provincia || 'Ecuador',
+        }
+      : null;
+
+    saveGobeePendingRide({
+      serviceType: activeTab,
+      originText: originSelected?.titulo || originText.trim(),
+      destinationText: destSelected?.titulo || destText.trim(),
+      originPoint: origPoint,
+      destinationPoint: destPoint,
+      vehicleType: activeTab === 'fletes' ? selectedFleteVehicle : 'PICKUP_1T',
+    });
+  };
+
   const handleHeroSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormHint(null);
+
+    if (activeTab !== 'renta' && !destText.trim()) {
+      setFormHint('Ingresa tu punto de destino para calcular la tarifa exacta en el mapa.');
+      return;
+    }
+
+    if (!initialUser) {
+      persistHeroQuoteSnapshot();
+      const nextTarget = `/modulos/fletes?resumeRide=1&tab=${activeTab}`;
+      router.push(
+        `/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
+          nextTarget
+        )}`
+      );
+      return;
+    }
 
     if (activeTab === 'renta') {
       const qs = new URLSearchParams({
@@ -254,11 +357,6 @@ export default function GobeeLandingPortal({
         autoQuote: '1',
       });
       router.push(`/modulos/fletes?${qs.toString()}`);
-      return;
-    }
-
-    if (!destText.trim()) {
-      setFormHint('Ingresa tu punto de destino para calcular la tarifa exacta en el mapa.');
       return;
     }
 
@@ -296,6 +394,25 @@ export default function GobeeLandingPortal({
     }
 
     router.push(`/modulos/fletes?${qs.toString()}`);
+  };
+
+  const handleOpenFullMap = () => {
+    const hasDraft = activeTab === 'renta' || Boolean(destText.trim() || originText.trim());
+    if (!initialUser) {
+      if (hasDraft) {
+        persistHeroQuoteSnapshot();
+      }
+      const nextTarget = hasDraft
+        ? `/modulos/fletes?resumeRide=1&tab=${activeTab}`
+        : `/modulos/fletes?tab=${activeTab}`;
+      router.push(
+        `/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
+          nextTarget
+        )}`
+      );
+      return;
+    }
+    router.push(`/modulos/fletes?tab=${activeTab}`);
   };
 
   const handleInstallAppClick = (role: 'cliente' | 'conductor') => {
@@ -380,10 +497,18 @@ export default function GobeeLandingPortal({
                   <span>GoBee · Respaldado por Grupo SARA</span>
                 </span>
                 <Link
-                  href="/modulos/fletes/auth?modo=registro"
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black transition-colors"
+                  href={`/modulos/fletes/auth?rol=cliente&modo=registro&intent=pedir_viaje&next=${encodeURIComponent(
+                    '/modulos/fletes?tab=' + activeTab
+                  )}`}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black transition-colors"
                 >
-                  <span>🎁 Regístrate · 1er Viaje Gratis ($2.50)</span>
+                  <span>
+                    🎁 Regístrate · 1er Viaje Gratis (
+                    <span className="font-mono tabular-nums">
+                      ${effectivePromos.welcomeFreeRideUSD.toFixed(2)}
+                    </span>
+                    )
+                  </span>
                 </Link>
               </div>
 
@@ -744,13 +869,14 @@ export default function GobeeLandingPortal({
                   </span>
                 </button>
 
-                <Link
-                  href="/modulos/fletes"
-                  className="min-h-[54px] px-5 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/80 text-[#09090B] text-sm font-bold inline-flex items-center justify-center gap-2 border border-black/10 transition-colors"
+                <button
+                  type="button"
+                  onClick={handleOpenFullMap}
+                  className="min-h-[54px] px-5 rounded-xl bg-[#F4F4F5] hover:bg-zinc-200/80 text-[#09090B] text-sm font-bold inline-flex items-center justify-center gap-2 border border-black/10 transition-colors cursor-pointer"
                 >
                   <span>Abrir mapa completo</span>
                   <ChevronRight className="w-4 h-4" />
-                </Link>
+                </button>
               </div>
             </form>
           </div>
@@ -900,7 +1026,11 @@ export default function GobeeLandingPortal({
               },
               {
                 title: 'Billetera Digital + 1er Viaje Gratis',
-                desc: 'Recibe $2.50 al registrarte, multiplica tus recargas con promos de la campanita ($10 + $3) y paga en 1 toque.',
+                desc: `Recibe $${effectivePromos.welcomeFreeRideUSD.toFixed(
+                  2
+                )} al registrarte, obtén +${
+                  effectivePromos.firstRechargePct
+                }% extra en tu primera recarga ($5, $10, $20, $30, $50) y paga en 1 toque.`,
                 icon: Gift,
               },
               {

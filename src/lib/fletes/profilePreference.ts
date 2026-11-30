@@ -13,6 +13,117 @@
 export type FletesPerfil = 'cliente' | 'conductor';
 export type FletesAuthRole = 'transportista' | 'cliente_fletes';
 
+export const GOBEE_PENDING_RIDE_STORAGE_KEY = 'gobee_pending_ride_v1';
+export const GOBEE_PENDING_RIDE_TTL_MS = 30 * 60 * 1000; // 30 minutos
+
+export interface GobeePendingPoint {
+  nombre: string;
+  lat: number;
+  lng: number;
+  ciudad?: string;
+  provincia?: string;
+}
+
+export interface GobeePendingRideSnapshot {
+  serviceType: 'viajes' | 'mandaditos' | 'fletes' | 'renta';
+  originText: string;
+  destinationText: string;
+  originPoint?: GobeePendingPoint | null;
+  destinationPoint?: GobeePendingPoint | null;
+  vehicleType?: string;
+  proposedPrice?: number | null;
+  material?: string;
+  weight?: number;
+  rentaInit?: {
+    ciudad?: string;
+    modo?: 'DIAS' | 'HORAS';
+    desde?: string;
+    hasta?: string;
+    horas?: number;
+    chofer?: boolean;
+    autoSearch?: boolean;
+  };
+  savedAt: number;
+}
+
+/**
+ * Guarda temporalmente en sessionStorage la ruta/cotización pendiente antes de autenticar.
+ */
+export function saveGobeePendingRide(
+  data: Omit<GobeePendingRideSnapshot, 'savedAt'> & { savedAt?: number }
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload: GobeePendingRideSnapshot = {
+      ...data,
+      savedAt: typeof data.savedAt === 'number' ? data.savedAt : Date.now(),
+    };
+    window.sessionStorage.setItem(GOBEE_PENDING_RIDE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Degradación elegante si sessionStorage está restringido
+  }
+}
+
+/**
+ * Lee y valida que la cotización pendiente en sessionStorage tenga menos de 30 minutos.
+ */
+export function readGobeePendingRide(
+  maxAgeMs: number = GOBEE_PENDING_RIDE_TTL_MS
+): GobeePendingRideSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(GOBEE_PENDING_RIDE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GobeePendingRideSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const savedAt = Number(parsed.savedAt || 0);
+    if (!Number.isFinite(savedAt) || savedAt <= 0 || Date.now() - savedAt > maxAgeMs) {
+      window.sessionStorage.removeItem(GOBEE_PENDING_RIDE_STORAGE_KEY);
+      return null;
+    }
+
+    const validTabs = new Set(['viajes', 'mandaditos', 'fletes', 'renta']);
+    const serviceType = validTabs.has(String(parsed.serviceType))
+      ? (parsed.serviceType as GobeePendingRideSnapshot['serviceType'])
+      : 'viajes';
+
+    return {
+      serviceType,
+      originText: typeof parsed.originText === 'string' ? parsed.originText : '',
+      destinationText: typeof parsed.destinationText === 'string' ? parsed.destinationText : '',
+      originPoint: parsed.originPoint ?? null,
+      destinationPoint: parsed.destinationPoint ?? null,
+      vehicleType: typeof parsed.vehicleType === 'string' ? parsed.vehicleType : undefined,
+      proposedPrice:
+        typeof parsed.proposedPrice === 'number' && Number.isFinite(parsed.proposedPrice)
+          ? parsed.proposedPrice
+          : null,
+      material: typeof parsed.material === 'string' ? parsed.material : undefined,
+      weight:
+        typeof parsed.weight === 'number' && Number.isFinite(parsed.weight)
+          ? parsed.weight
+          : undefined,
+      rentaInit: parsed.rentaInit,
+      savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Limpia la ruta cotizada pendiente de sessionStorage una vez restaurada.
+ */
+export function clearGobeePendingRide(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(GOBEE_PENDING_RIDE_STORAGE_KEY);
+  } catch {
+    // Ignorar errores de storage
+  }
+}
+
 export const FLETES_PERFIL_STORAGE_KEY = 'sara_fletes_perfil';
 const STORAGE_VERSION = 'v1';
 
@@ -115,20 +226,62 @@ export function subscribeFletesPerfil(onStoreChange: () => void): () => void {
   };
 }
 
+export interface ResolveInitialAuthRoleOptions {
+  fallbackRole?: FletesAuthRole;
+  intent?: string | null;
+  redirectTo?: string | null;
+}
+
 /**
- * Mapea el query param `?rol=cliente|conductor` al rol de registro en FletesAuth.
+ * Mapea el query param `?rol=cliente|pasajero|conductor|transportista` al rol de registro en FletesAuth.
  * Allowlist estricta:
- * - 'cliente'   -> 'cliente_fletes'
- * - 'conductor' -> 'transportista'
- * - cualquier otro valor -> 'transportista' (por defecto del flujo de conductor)
+ * - 'cliente' | 'pasajero' | 'cliente_fletes' -> 'cliente_fletes'
+ * - 'conductor' | 'transportista'             -> 'transportista'
+ * - Si viene desde `intent=pedir_viaje` | `intent=iniciar_viaje`, o si `next`/`redirectTo`
+ *   apunta a `/modulos/fletes` sin `/conductores`, el rol por defecto es `'cliente_fletes'`.
  */
 export function resolveInitialAuthRole(
-  rolParam: string | null | undefined
+  rolParam: string | null | undefined,
+  optionsOrFallback?: FletesAuthRole | ResolveInitialAuthRoleOptions
 ): FletesAuthRole {
   const normalized = (rolParam ?? '').trim().toLowerCase();
-  if (normalized === 'cliente') return 'cliente_fletes';
-  if (normalized === 'conductor') return 'transportista';
-  return 'transportista';
+  if (
+    normalized === 'cliente' ||
+    normalized === 'pasajero' ||
+    normalized === 'cliente_fletes'
+  ) {
+    return 'cliente_fletes';
+  }
+  if (normalized === 'conductor' || normalized === 'transportista') {
+    return 'transportista';
+  }
+
+  if (typeof optionsOrFallback === 'string') {
+    return optionsOrFallback;
+  }
+
+  const intentNorm = (optionsOrFallback?.intent ?? '').trim().toLowerCase();
+  if (intentNorm === 'pedir_viaje' || intentNorm === 'iniciar_viaje') {
+    return 'cliente_fletes';
+  }
+
+  const safeRedirect = sanitizeFletesRedirectTo(optionsOrFallback?.redirectTo);
+  if (safeRedirect) {
+    const isDriverTarget =
+      safeRedirect === '/modulos/fletes/conductores' ||
+      safeRedirect.startsWith('/modulos/fletes/conductores/') ||
+      safeRedirect.startsWith('/modulos/fletes/conductores?') ||
+      safeRedirect.startsWith('/modulos/fletes/conductores#');
+
+    if (isDriverTarget) {
+      return 'transportista';
+    }
+    if (safeRedirect.startsWith('/modulos/fletes')) {
+      return 'cliente_fletes';
+    }
+  }
+
+  return optionsOrFallback?.fallbackRole ?? 'transportista';
 }
 
 /**
