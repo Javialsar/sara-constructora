@@ -8,6 +8,75 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS postgis;
 
+-- 0. Garantizar helper Zero-Trust y tablas base si no se ejecutó la migración previa
+CREATE OR REPLACE FUNCTION public.fn_is_admin_grupo_sara()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    (auth.jwt() -> 'app_metadata' ->> 'role') IN ('ADMIN_GRUPO_SARA', 'admin', 'superadmin')
+    OR COALESCE((auth.jwt() -> 'app_metadata' ->> 'es_admin')::boolean, false)
+    OR COALESCE((auth.jwt() -> 'app_metadata' ->> 'sara_master')::boolean, false),
+    false
+  );
+$$;
+
+CREATE TABLE IF NOT EXISTS public.rides (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  passenger_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  driver_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  service_tier VARCHAR(20) NOT NULL DEFAULT 'GO'
+    CHECK (service_tier IN ('GO', 'XL', 'EXPRESS', 'CARGO')),
+  status VARCHAR(25) NOT NULL DEFAULT 'SEARCHING'
+    CHECK (status IN ('SEARCHING', 'ACCEPTED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'ALERT_ACTIVE')),
+  origin_point GEOGRAPHY(Point, 4326) NOT NULL,
+  origin_address TEXT NOT NULL,
+  destination_point GEOGRAPHY(Point, 4326) NOT NULL,
+  destination_address TEXT NOT NULL,
+  route_preference VARCHAR(15) NOT NULL DEFAULT 'FASTEST'
+    CHECK (route_preference IN ('FASTEST', 'SHORTEST')),
+  selected_polyline TEXT NOT NULL,
+  alternative_polyline TEXT,
+  distance_km NUMERIC(8, 2) NOT NULL CHECK (distance_km >= 0),
+  duration_min INTEGER NOT NULL CHECK (duration_min >= 0),
+  quoted_fare NUMERIC(10, 2) NOT NULL CHECK (quoted_fare >= 0),
+  final_fare NUMERIC(10, 2) CHECK (final_fare IS NULL OR final_fare >= 0),
+  payment_method VARCHAR(20) NOT NULL DEFAULT 'CASH',
+  payment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  security_pin VARCHAR(4) NOT NULL,
+  tracking_token VARCHAR(64) UNIQUE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.fletes_wallet (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  balance_usd NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  total_earned_usd NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  total_commission_usd NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.driver_profiles (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name TEXT NOT NULL DEFAULT 'Conductor GoBee',
+  avatar_url TEXT,
+  rating NUMERIC(3, 2) NOT NULL DEFAULT 5.00,
+  total_trips INTEGER NOT NULL DEFAULT 0,
+  vehicle_brand TEXT,
+  vehicle_model TEXT,
+  vehicle_color TEXT,
+  vehicle_plate VARCHAR(20) UNIQUE,
+  service_tiers TEXT[] NOT NULL DEFAULT ARRAY['GO']::TEXT[],
+  is_online BOOLEAN NOT NULL DEFAULT false,
+  is_verified BOOLEAN NOT NULL DEFAULT false,
+  current_location GEOGRAPHY(Point, 4326),
+  last_ping_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- 1. Ampliar public.driver_profiles con cumplimiento ANT y filtro "Rumbo a Destino"
 ALTER TABLE public.driver_profiles
   ADD COLUMN IF NOT EXISTS cedula VARCHAR(10) UNIQUE,
