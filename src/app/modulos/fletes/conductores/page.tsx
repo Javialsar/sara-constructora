@@ -503,6 +503,7 @@ export default function MiPerfilFletes() {
 
     try {
       const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) return;
       if (synth.speaking) synth.cancel();
 
       const text = destinoText
@@ -609,13 +610,27 @@ export default function MiPerfilFletes() {
     }
   };
 
+  const stopRadarVoice = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+  };
+
   // Repetir alarma cada 3.5s mientras exista una solicitud entrante sin responder
   useEffect(() => {
-    if (!incomingRequest || tripAccepted) return;
+    if (!incomingRequest || tripAccepted) {
+      stopRadarVoice();
+      return;
+    }
     const interval = setInterval(() => {
       playRadarAlertSound();
     }, 3500);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      stopRadarVoice();
+    };
   }, [incomingRequest, tripAccepted]);
 
   // Sondeo real contra Supabase (/api/fletes/dispatch) cada 2.5s para garantizar entrega 100% real
@@ -642,7 +657,10 @@ export default function MiPerfilFletes() {
             !dismissedRequestIdsRef.current.has(String(r.id)) &&
             !(r.codigo_acceso && dismissedRequestIdsRef.current.has(`pin:${r.codigo_acceso}`))
         );
-        if (!latest) return;
+        if (!latest) {
+          setIncomingRequest((prev: any) => (prev && !tripAccepted ? null : prev));
+          return;
+        }
 
         const reqId = String(latest.id);
         let isNew = false;
@@ -797,6 +815,7 @@ export default function MiPerfilFletes() {
           deliverTripRequest();
         }
       } else if (evt.type === 'CANCELAR_SOLICITUD_FLETE') {
+        stopRadarVoice();
         setIncomingRequest((prev: any) => {
           if (prev && prev.fleteId === evt.payload.fleteId) {
             showToast('El cliente ha cancelado la solicitud de flete.');
@@ -816,7 +835,8 @@ export default function MiPerfilFletes() {
         });
       } else if (evt.type === 'CLIENTE_ACEPTO_CONDUCTOR') {
         // Reflejar la orden de inmediato en el entorno del conductor con ruta completa y direcciones reales
-        setTripAccepted(true);
+        stopRadarVoice();
+    setTripAccepted(true);
         setTripState('heading_to_pickup');
         setAccessCode(evt.payload.codigoAcceso);
         setInputPin(evt.payload.codigoAcceso);
@@ -907,6 +927,7 @@ export default function MiPerfilFletes() {
       if ('speechSynthesis' in window) {
         try {
           const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) return;
           if (synth.speaking) synth.cancel();
           const utter = new SpeechSynthesisUtterance('Pago exitoso');
           utter.lang = 'es-EC';
@@ -975,6 +996,7 @@ export default function MiPerfilFletes() {
 
   // Enserar completamente el estado del viaje, mapa, ruta y navegación en cabina
   const resetCabinaConductor = (keepSummary = false) => {
+    stopRadarVoice();
     setTripAccepted(false);
     setTripState(keepSummary ? 'completed' : 'idle');
     setTripProgressPercent(0);
@@ -1208,6 +1230,7 @@ export default function MiPerfilFletes() {
     const driverName = currentUser?.user_metadata?.full_name || 'David Sarango Malacatus';
     const code = incomingRequest?.codigoAcceso || ('SARA-' + Math.floor(1000 + Math.random() * 9000));
 
+    stopRadarVoice();
     setTripAccepted(true);
     setTripState('heading_to_pickup');
     setAccessCode(code);
@@ -2292,6 +2315,7 @@ export default function MiPerfilFletes() {
                                 if (incomingRequest?.codigoAcceso) {
                                   dismissedRequestIdsRef.current.add(`pin:${incomingRequest.codigoAcceso}`);
                                 }
+                                stopRadarVoice();
                                 setIncomingRequest(null);
                                 showToast('Solicitud rechazada y ocultada de tu radar.');
                               }}
