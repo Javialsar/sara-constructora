@@ -125,11 +125,14 @@ export default function MiPerfilFletes() {
   const qrPayphoneFileRef = useRef<HTMLInputElement>(null);
   const qrGuayaquilFileRef = useRef<HTMLInputElement>(null);
 
-  // Cargar foto de perfil guardada del conductor
+  // Cargar foto de perfil guardada del conductor (nunca en JWT user_metadata para evitar 494)
   useEffect(() => {
     if (!currentUser?.id) return;
     const metaAvatar = currentUser.user_metadata?.avatar_url as string | undefined;
-    if (metaAvatar) {
+    if (metaAvatar && metaAvatar.startsWith('data:')) {
+      // Limpiar cualquier base64 previo del JWT para mantener cookies livianas
+      void supabase.auth.updateUser({ data: { avatar_url: null } }).catch(() => {});
+    } else if (metaAvatar && metaAvatar.startsWith('http')) {
       setPhotoPreview(metaAvatar);
       return;
     }
@@ -137,7 +140,6 @@ export default function MiPerfilFletes() {
       const localAvatar = window.localStorage.getItem(`gobee_driver_avatar_${currentUser.id}`);
       if (localAvatar) {
         setPhotoPreview(localAvatar);
-        return;
       }
     } catch {}
     supabase
@@ -2555,11 +2557,18 @@ export default function MiPerfilFletes() {
                               try {
                                 window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, compactUrl);
                               } catch {}
-                              await supabase.auth.updateUser({ data: { avatar_url: compactUrl } }).catch(() => {});
+                              // Guardar solo en driver_profiles (PostgreSQL) y localStorage, nunca base64 en JWT cookies
                               await supabase
                                 .from('driver_profiles')
-                                .update({ avatar_url: compactUrl })
-                                .eq('user_id', currentUser.id)
+                                .upsert(
+                                  {
+                                    user_id: currentUser.id,
+                                    full_name:
+                                      (currentUser.user_metadata?.full_name as string) || 'Conductor GoBee',
+                                    avatar_url: compactUrl,
+                                  },
+                                  { onConflict: 'user_id' }
+                                )
                                 .then(() => {}, () => {});
                               showToast('Foto de perfil actualizada y sincronizada.');
                             }
