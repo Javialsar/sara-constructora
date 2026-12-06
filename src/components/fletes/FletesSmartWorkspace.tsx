@@ -32,6 +32,14 @@ import { DigitalDeliveryAct } from '@/components/fletes/DigitalDeliveryAct';
 import { LiveTranslatorChat } from '@/components/fletes/LiveTranslatorChat';
 import { VoiceBookingButton, type VoiceBookingParsed } from '@/components/fletes/VoiceBookingButton';
 import { HoldSosButton } from '@/components/fletes/HoldSosButton';
+import { WelcomeVoiceGreeting } from '@/components/gobee/WelcomeVoiceGreeting';
+import { DualRouteSelector } from '@/components/gobee/rider/DualRouteSelector';
+import {
+  calculateDualRoutes,
+  type DualRouteResult,
+  type GobeeServiceTier,
+  type RoutePreference,
+} from '@/services/gobee/routingEngine';
 import {
   executeOrchestratedPayment,
   calculatePayphoneFeeUsd,
@@ -64,8 +72,12 @@ export function FletesSmartWorkspace() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
 
-  const [vertical, setVertical] = useState<VerticalType>('fletes');
+  const [vertical, setVertical] = useState<VerticalType>('viajes');
   const [step, setStep] = useState<number>(1);
+  const [voiceMuted, setVoiceMuted] = useState<boolean>(false);
+  const [routePreference, setRoutePreference] = useState<RoutePreference>('FASTEST');
+  const [dualRoutes, setDualRoutes] = useState<DualRouteResult | null>(null);
+  const [calculatingRoutes, setCalculatingRoutes] = useState<boolean>(false);
 
   // Paso 1: Ruta / Nodo
   const [originLabel, setOriginLabel] = useState('');
@@ -177,7 +189,47 @@ export function FletesSmartWorkspace() {
     setStep(booking.vertical === 'fletes' || booking.vertical === 'renta' ? 2 : 1);
   };
 
+  const activeServiceTier: GobeeServiceTier = useMemo(() => {
+    if (vertical === 'viajes') return 'GO';
+    if (vertical === 'mandaditos') return 'EXPRESS';
+    return 'CARGO';
+  }, [vertical]);
+
+  useEffect(() => {
+    setRoutePreference(activeServiceTier === 'CARGO' ? 'SHORTEST' : 'FASTEST');
+  }, [activeServiceTier]);
+
+  useEffect(() => {
+    if (!originCoords || !destCoords) {
+      setDualRoutes(null);
+      return;
+    }
+    let cancelled = false;
+    setCalculatingRoutes(true);
+    calculateDualRoutes(originCoords, destCoords, activeServiceTier)
+      .then((res) => {
+        if (!cancelled) {
+          setDualRoutes(res);
+          setRoutePreference(res.defaultPreference);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCalculatingRoutes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [originCoords, destCoords, activeServiceTier]);
+
   const quotedPriceUsd = useMemo(() => {
+    if (dualRoutes) {
+      const selectedOpt =
+        routePreference === 'SHORTEST' ? dualRoutes.shortest : dualRoutes.fastest;
+      const stevedoresFee = vertical === 'fletes' ? stevedoresCount * 12 : 0;
+      const subtotal = selectedOpt.fareUsd + stevedoresFee;
+      const discountPct = selectedBackhaul ? selectedBackhaul.discount_pct : 0;
+      return Number((subtotal * (1 - discountPct / 100)).toFixed(2));
+    }
     const vehicleSpec =
       FLETE_VEHICLE_OPTIONS.find((v) => v.id === selectedVehicle) || FLETE_VEHICLE_OPTIONS[0];
     let base =
@@ -194,7 +246,7 @@ export function FletesSmartWorkspace() {
     const discountPct = selectedBackhaul ? selectedBackhaul.discount_pct : 0;
     const discounted = subtotal * (1 - discountPct / 100);
     return Number(discounted.toFixed(2));
-  }, [vertical, selectedVehicle, rentalHours, withDriver, stevedoresCount, selectedBackhaul]);
+  }, [dualRoutes, routePreference, vertical, selectedVehicle, rentalHours, withDriver, stevedoresCount, selectedBackhaul]);
 
   const guaranteeDepositUsd = useMemo(() => {
     if (vertical !== 'renta') return 0;
@@ -310,6 +362,11 @@ export function FletesSmartWorkspace() {
         </div>
 
         <div className="flex items-center gap-3">
+          <WelcomeVoiceGreeting
+            role="PASSENGER"
+            isMuted={voiceMuted}
+            onToggleMute={setVoiceMuted}
+          />
           <VoiceBookingButton onBookingExtracted={handleVoiceBooking} />
           <Link
             href="/"
@@ -826,10 +883,23 @@ export function FletesSmartWorkspace() {
                 )}
                 <div className="pt-2 border-t border-slate-800 flex justify-between items-baseline">
                   <span className="font-bold text-slate-300">Total Estimado</span>
-                  <span className="font-mono tabular-nums text-2xl font-black text-amber-400">
-                    ${quotedPriceUsd.toFixed(2)}
-                  </span>
+                  {originCoords && destCoords ? (
+                    <span className="font-mono tabular-nums text-2xl font-black text-amber-400">
+                      ${quotedPriceUsd.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="text-xs font-semibold text-amber-300 text-right">
+                      Selecciona origen y destino para ver tarifas
+                    </span>
+                  )}
                 </div>
+                <DualRouteSelector
+                  serviceTier={activeServiceTier}
+                  dualRoutes={dualRoutes}
+                  selectedPreference={routePreference}
+                  isCalculating={calculatingRoutes}
+                  onSelectPreference={setRoutePreference}
+                />
               </div>
             </div>
 

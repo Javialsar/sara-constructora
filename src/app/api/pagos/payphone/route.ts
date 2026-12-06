@@ -27,8 +27,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Payload inválido.' }, { status: 400 });
     }
 
-    const { orderId, amountUsd, intentType = 'charge', email, phoneNumber, description } = body;
-    const numAmount = Number(amountUsd);
+    const { orderId, rideId, amountUsd, intentType = 'charge', email, phoneNumber, description } = body;
+    let numAmount = Number(amountUsd);
+
+    const admin = createAdminClient();
+    if (typeof rideId === 'string' && rideId && intentType !== 'topup') {
+      const { data: rideRow } = await admin
+        .from('rides')
+        .select('id, passenger_id, final_fare, quoted_fare, payment_status')
+        .eq('id', rideId)
+        .maybeSingle();
+
+      if (!rideRow) {
+        return NextResponse.json({ success: false, error: 'Viaje no encontrado.' }, { status: 404 });
+      }
+      if (rideRow.passenger_id !== user.id) {
+        return NextResponse.json({ success: false, error: 'Acceso denegado: Viaje ajeno.' }, { status: 403 });
+      }
+      if (rideRow.payment_status === 'SETTLED') {
+        return NextResponse.json({ success: false, error: 'Este viaje ya fue liquidado.' }, { status: 409 });
+      }
+      numAmount = Number(rideRow.final_fare ?? rideRow.quoted_fare ?? 0);
+    }
+
     if (!Number.isFinite(numAmount) || numAmount <= 0) {
       return NextResponse.json({ success: false, error: 'Monto inválido para PayPhone.' }, { status: 400 });
     }
@@ -73,7 +94,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const admin = createAdminClient();
     await admin.from('fletes_payment_intents').insert({
       order_id: typeof orderId === 'string' && orderId ? orderId : null,
       user_id: user.id,

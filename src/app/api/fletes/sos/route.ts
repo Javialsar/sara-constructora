@@ -17,10 +17,73 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const isRideSos = typeof body.rideId === 'string' && body.rideId.length > 0;
+    const triggeredBy: 'PASSENGER' | 'DRIVER' =
+      body.triggeredBy === 'DRIVER' || body.role === 'driver' ? 'DRIVER' : 'PASSENGER';
+    const isSilent = Boolean(body.isSilent);
+    const pointWkt = `SRID=4326;POINT(${body.lng} ${body.lat})`;
+
+    if (isRideSos) {
+      const { data: rideRow } = await admin
+        .from('rides')
+        .select('id, passenger_id, driver_id, tracking_token')
+        .eq('id', body.rideId)
+        .maybeSingle();
+
+      if (!rideRow) {
+        return NextResponse.json({ success: false, error: 'Viaje no encontrado.' }, { status: 404 });
+      }
+
+      if (rideRow.passenger_id !== user.id && rideRow.driver_id !== user.id) {
+        return NextResponse.json({ success: false, error: 'No autorizado para emitir SOS en este viaje.' }, { status: 403 });
+      }
+
+      const { data: sosAlert, error: sosErr } = await admin
+        .from('sos_alerts')
+        .insert({
+          ride_id: rideRow.id,
+          triggered_by: triggeredBy,
+          reporter_user_id: user.id,
+          trigger_location: pointWkt,
+          is_silent: isSilent,
+          status: 'ACTIVE',
+        })
+        .select()
+        .single();
+
+      if (sosErr) {
+        return NextResponse.json({ success: false, error: sosErr.message }, { status: 500 });
+      }
+
+      await admin
+        .from('rides')
+        .update({ status: 'ALERT_ACTIVE' })
+        .eq('id', rideRow.id);
+
+      let nearbyDrivers: unknown[] = [];
+      if (triggeredBy === 'DRIVER') {
+        const { data: supportDrivers } = await admin.rpc('find_nearby_drivers_for_sos', {
+          p_location: pointWkt,
+          p_radius_meters: 2000,
+          p_limit: 3,
+        });
+        nearbyDrivers = Array.isArray(supportDrivers) ? supportDrivers : [];
+      }
+
+      return NextResponse.json({
+        success: true,
+        alert: sosAlert,
+        trackingToken: rideRow.tracking_token,
+        nearbyDrivers,
+        emergencyPhone: '911',
+      });
+    }
+
+    // Fallback para órdenes legacy fletes_orders
     const alertType = ['manual_sos', 'harsh_braking', 'route_deviation', 'prolonged_stop'].includes(body.alertType)
       ? body.alertType
       : 'manual_sos';
-    const role = body.role === 'driver' ? 'driver' : 'customer';
+    const role = triggeredBy === 'DRIVER' ? 'driver' : 'customer';
 
     const { data, error } = await admin
       .from('fletes_sos_alerts')
@@ -29,7 +92,7 @@ export async function POST(req: NextRequest) {
         user_id: user.id,
         role,
         alert_type: alertType,
-        location: `SRID=4326;POINT(${body.lng} ${body.lat})`,
+        location: pointWkt,
         lat: body.lat,
         lng: body.lng,
         details: typeof body.details === 'object' && body.details ? body.details : {},

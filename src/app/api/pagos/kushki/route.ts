@@ -106,6 +106,7 @@ export async function POST(req: NextRequest) {
       planId,
       ordenId,
       orderId,
+      rideId,
       amount,
       intentType = 'charge',
       deferredMonths = 0,
@@ -119,6 +120,7 @@ export async function POST(req: NextRequest) {
       planId?: string;
       ordenId?: string;
       orderId?: string;
+      rideId?: string;
       amount?: number;
       intentType?: string;
       deferredMonths?: number;
@@ -255,7 +257,26 @@ export async function POST(req: NextRequest) {
     // 4. Validación y cálculo de tarifa en servidor mediante RPC atómica PostGIS (Anti-Tampering)
     let verifiedAmount = 0;
 
-    if (fareParams && intentType !== 'topup') {
+    if (typeof rideId === 'string' && rideId && intentType !== 'topup') {
+      const { data: rideRow } = await supabaseAdmin
+        .from('rides')
+        .select('id, passenger_id, final_fare, quoted_fare, payment_status')
+        .eq('id', rideId)
+        .maybeSingle();
+
+      if (!rideRow) {
+        return NextResponse.json({ success: false, error: 'Viaje no encontrado.' }, { status: 404 });
+      }
+      if (rideRow.passenger_id !== user.id) {
+        return NextResponse.json({ success: false, error: 'Acceso denegado: Viaje ajeno.' }, { status: 403 });
+      }
+      if (rideRow.payment_status === 'SETTLED') {
+        return NextResponse.json({ success: false, error: 'Este viaje ya fue liquidado.' }, { status: 409 });
+      }
+      verifiedAmount = Number(rideRow.final_fare ?? rideRow.quoted_fare ?? 0);
+    }
+
+    if (!verifiedAmount && fareParams && intentType !== 'topup') {
       const { data: rpcFare, error: rpcErr } = await supabaseAdmin.rpc('calculate_gobee_fare', {
         p_category: fareParams.category,
         p_origin_lat: fareParams.originLat,

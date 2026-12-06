@@ -19,6 +19,49 @@ export async function POST(req: NextRequest) {
     const emisor = body.emisor;
     const comprador = body.comprador;
     const items = body.items;
+    const rideId = typeof body.rideId === 'string' && body.rideId.trim() ? body.rideId.trim() : null;
+
+    if (rideId) {
+      const adminDb = createAdminClient();
+      const { data: rideRow } = await adminDb
+        .from('rides')
+        .select('id, status, passenger_id, driver_id')
+        .eq('id', rideId)
+        .maybeSingle();
+
+      if (!rideRow) {
+        return NextResponse.json({ success: false, error: 'Viaje no encontrado para facturación.' }, { status: 404 });
+      }
+      if (rideRow.status !== 'COMPLETED') {
+        return NextResponse.json(
+          { success: false, error: 'Solo se puede emitir factura electrónica SRI cuando el viaje está COMPLETED.' },
+          { status: 409 }
+        );
+      }
+      if (!isAdmin && rideRow.passenger_id !== user.id && rideRow.driver_id !== user.id) {
+        return NextResponse.json(
+          { success: false, error: 'Acceso denegado: No participa en este viaje.' },
+          { status: 403 }
+        );
+      }
+
+      const { data: existingInvoice } = await adminDb
+        .from('comprobantes_electronicos_sri')
+        .select('id, clave_acceso, numero_comprobante')
+        .eq('referencia_externa', rideId)
+        .maybeSingle();
+
+      if (existingInvoice) {
+        return NextResponse.json(
+          {
+            success: true,
+            idempotent: true,
+            comprobante: existingInvoice,
+          },
+          { status: 200 }
+        );
+      }
+    }
 
     if (!emisor || !emisor.ruc || emisor.ruc.length !== 13) {
       return NextResponse.json(

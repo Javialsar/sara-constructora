@@ -65,6 +65,7 @@ import { SaraDriverBiometricCheckModal } from '@/components/fletes/SaraDriverBio
 import SaraNetworkStatusPill from '@/components/fletes/SaraNetworkStatusPill';
 import { GobeeBrandBadge } from '@/components/gobee/GobeeBrandBadge';
 import { GobeeNotificationBell } from '@/components/gobee/GobeeNotificationBell';
+import { WelcomeVoiceGreeting } from '@/components/gobee/WelcomeVoiceGreeting';
 import { DriverDualPocketCard } from '@/components/gobee/driver/DriverDualPocketCard';
 import GobeeOwnerRentaCard from '@/components/fletes/GobeeOwnerRentaCard';
 import { SaraMtopBalanzasService, LIMITES_VEHICULOS_MTOP } from '@/lib/services/saraMtopBalanzasService';
@@ -1743,6 +1744,7 @@ export default function MiPerfilFletes() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <WelcomeVoiceGreeting role="DRIVER" />
           <GobeeNotificationBell role="conductor" theme="dark" />
           {/* Alarma rápida en móvil */}
           <button
