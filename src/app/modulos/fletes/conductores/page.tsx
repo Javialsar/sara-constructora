@@ -142,14 +142,17 @@ export default function MiPerfilFletes() {
         setPhotoPreview(localAvatar);
       }
     } catch {}
-    supabase
-      .from('driver_profiles')
-      .select('avatar_url')
-      .eq('user_id', currentUser.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.avatar_url) setPhotoPreview(data.avatar_url);
-      });
+    fetch('/api/fletes/driver-avatar', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res?.avatarUrl) {
+          setPhotoPreview(res.avatarUrl);
+          try {
+            window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, res.avatarUrl);
+          } catch {}
+        }
+      })
+      .catch(() => {});
   }, [currentUser, supabase]);
 
   // Cargar datos bancarios guardados en Supabase o Local
@@ -251,6 +254,18 @@ export default function MiPerfilFletes() {
       if (updError) throw updError;
       if (data?.user) {
         setCurrentUser(data.user);
+      }
+      if (photoPreview) {
+        await fetch('/api/fletes/driver-avatar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            avatarUrl: photoPreview,
+            fullName: cleanName,
+            phone: cleanPhone,
+            plate: cleanPlate,
+          }),
+        }).catch(() => {});
       }
       // Sincronizar disponibilidad en catálogo real de Renta (fletes_vehiculos)
       if (cleanPlate) {
@@ -2557,20 +2572,22 @@ export default function MiPerfilFletes() {
                               try {
                                 window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, compactUrl);
                               } catch {}
-                              // Guardar solo en driver_profiles (PostgreSQL) y localStorage, nunca base64 en JWT cookies
-                              await supabase
-                                .from('driver_profiles')
-                                .upsert(
-                                  {
-                                    user_id: currentUser.id,
-                                    full_name:
-                                      (currentUser.user_metadata?.full_name as string) || 'Conductor GoBee',
-                                    avatar_url: compactUrl,
-                                  },
-                                  { onConflict: 'user_id' }
-                                )
-                                .then(() => {}, () => {});
-                              showToast('Foto de perfil actualizada y sincronizada.');
+                              // Guardar vía API en driver_profiles (PostgreSQL), nunca base64 en JWT cookies
+                              const res = await fetch('/api/fletes/driver-avatar', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  avatarUrl: compactUrl,
+                                  fullName: profileName || (currentUser.user_metadata?.full_name as string) || 'Conductor GoBee',
+                                  phone: profilePhone || (currentUser.user_metadata?.telefono as string) || '',
+                                  plate: profilePlate || (currentUser.user_metadata?.placa as string) || '',
+                                }),
+                              }).catch(() => null);
+                              if (res && res.ok) {
+                                showToast('✅ Foto de perfil guardada y sincronizada en GoBee.');
+                              } else {
+                                showToast('⚠️ Foto guardada localmente. Pulsa "Guardar Cambios del Perfil" para sincronizar.');
+                              }
                             }
                           };
                           img.src = rawUrl;
