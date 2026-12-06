@@ -72,6 +72,7 @@ import { DestinationFilterBar } from '@/components/gobee/driver/DestinationFilte
 import { DriverWalletPanel } from '@/components/gobee/driver/DriverWalletPanel';
 import { ExternalNavPiPBar } from '@/components/gobee/driver/ExternalNavPiPBar';
 import { DriverBidirectionalSos } from '@/components/gobee/driver/DriverBidirectionalSos';
+import { LiveTranslatorChat } from '@/components/fletes/LiveTranslatorChat';
 import { DriverDualPocketCard } from '@/components/gobee/driver/DriverDualPocketCard';
 import GobeeOwnerRentaCard from '@/components/fletes/GobeeOwnerRentaCard';
 import { SaraMtopBalanzasService, LIMITES_VEHICULOS_MTOP } from '@/lib/services/saraMtopBalanzasService';
@@ -149,6 +150,30 @@ export default function MiPerfilFletes() {
           setPhotoPreview(res.avatarUrl);
           try {
             window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, res.avatarUrl);
+          } catch {}
+        } else {
+          try {
+            const cached = window.localStorage.getItem(`gobee_driver_avatar_${currentUser.id}`);
+            if (cached && cached.startsWith('data:image/')) {
+              void fetch('/api/fletes/driver-avatar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  avatarUrl: cached,
+                  fullName: (currentUser.user_metadata?.full_name as string) || 'Conductor GoBee',
+                  phone: (currentUser.user_metadata?.telefono as string) || '',
+                  plate: (currentUser.user_metadata?.placa as string) || '',
+                }),
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((up) => {
+                  if (up?.avatarUrl) {
+                    setPhotoPreview(up.avatarUrl);
+                    window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, up.avatarUrl);
+                  }
+                })
+                .catch(() => {});
+            }
           } catch {}
         }
       })
@@ -2113,6 +2138,10 @@ export default function MiPerfilFletes() {
                           ? { lat: driverLocation[0], lng: driverLocation[1] }
                           : null
                       }
+                    />
+                    <LiveTranslatorChat
+                      orderId={incomingRequest.codigoAcceso || incomingRequest.fleteId}
+                      role="driver"
                     />
                   </div>
                 )}

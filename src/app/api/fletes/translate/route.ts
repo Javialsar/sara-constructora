@@ -86,8 +86,9 @@ export async function POST(req: NextRequest) {
     const parsed = JSON.parse(rawText) as { translated_text: string; detected_source_lang: string };
     let savedMessage = null;
 
-    // Si hay orderId real, verificar pertenencia del usuario y persistir en fletes_chat_messages (dispara Realtime)
-    if (orderId) {
+    // Si hay orderId UUID real, verificar pertenencia del usuario y persistir en fletes_chat_messages
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId);
+    if (orderId && isUuid) {
       const admin = createAdminClient();
       const { data: orderRow } = await admin
         .from('fletes_orders')

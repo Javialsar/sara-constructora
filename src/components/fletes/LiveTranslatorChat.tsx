@@ -83,7 +83,7 @@ export function LiveTranslatorChat({ orderId, role, peerLanguage }: LiveTranslat
       });
 
     const channel = supabase
-      .channel(`chat:${orderId}`)
+      .channel(`chat:${orderId}`, { config: { broadcast: { self: false } } })
       .on(
         'postgres_changes',
         {
@@ -100,6 +100,14 @@ export function LiveTranslatorChat({ orderId, role, peerLanguage }: LiveTranslat
           }
         }
       )
+      .on('broadcast', { event: 'translated_msg' }, (msg) => {
+        const next = (msg?.payload || msg) as ChatMessageItem;
+        if (!next?.id) return;
+        setMessages((prev) => (prev.some((m) => m.id === next.id) ? prev : [...prev, next]));
+        if (next.sender_role !== role && autoSpeak) {
+          speakText(next.translated_text, myLang);
+        }
+      })
       .subscribe();
 
     return () => {
@@ -134,9 +142,13 @@ export function LiveTranslatorChat({ orderId, role, peerLanguage }: LiveTranslat
         return;
       }
 
-      if (!orderId) {
+      const isUuid =
+        typeof orderId === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId);
+
+      if (!orderId || !isUuid) {
         const localMsg: ChatMessageItem = {
-          id: `live-${Date.now()}`,
+          id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           sender_role: role,
           original_text: clean,
           source_lang: data.sourceLang || myLang,
@@ -145,8 +157,20 @@ export function LiveTranslatorChat({ orderId, role, peerLanguage }: LiveTranslat
           created_at: new Date().toISOString(),
         };
         setMessages((prev) => [...prev, localMsg]);
-        if (autoSpeak) {
-          speakText(data.translatedText, targetLang);
+        if (orderId) {
+          const supabase = createClient();
+          const ch = supabase.channel(`chat:${orderId}`, { config: { broadcast: { self: false } } });
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, 900);
+            ch.subscribe((st) => {
+              if (st === 'SUBSCRIBED' || st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') {
+                clearTimeout(t);
+                resolve();
+              }
+            });
+          });
+          await ch.send({ type: 'broadcast', event: 'translated_msg', payload: localMsg }).catch(() => {});
+          await supabase.removeChannel(ch).catch(() => {});
         }
       }
       setInputText('');

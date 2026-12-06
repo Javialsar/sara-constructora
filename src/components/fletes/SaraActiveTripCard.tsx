@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SaraMaskedCommModal } from './SaraMaskedCommModal';
 import { SaraSafetyCenterModal } from './SaraSafetyCenterModal';
+import { LiveTranslatorChat } from './LiveTranslatorChat';
 import { createClient } from '@/lib/supabase/client';
 export interface TripDriverOffer {
   id: string;
@@ -75,6 +76,7 @@ export function SaraActiveTripCard({
 }: SaraActiveTripCardProps) {
   const [isCommOpen, setIsCommOpen] = useState(false);
   const [isSafetyOpen, setIsSafetyOpen] = useState(false);
+  const [translatorOpen, setTranslatorOpen] = useState(false);
   const [resolvedAvatarUrl, setResolvedAvatarUrl] = useState<string | null>(
     assignedDriver?.avatarUrl || null
   );
@@ -336,6 +338,22 @@ export function SaraActiveTripCard({
         <Share2 className="w-4 h-4 stroke-[2.5]" />
         <span>Compartir viaje por WhatsApp con Obra / Cliente</span>
       </button>
+
+      {/* TRADUCTOR SIMULTÁNEO EN VIVO (PASAJEROS EXTRANJEROS <-> CONDUCTOR) */}
+      <button
+        type="button"
+        onClick={() => setTranslatorOpen((v) => !v)}
+        className="w-full min-h-[44px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+      >
+        <span>🌐 {translatorOpen ? 'Ocultar Traductor Simultáneo' : 'Traductor en Vivo (Voz y Texto)'}</span>
+      </button>
+
+      {translatorOpen && (
+        <LiveTranslatorChat
+          orderId={activeFreight.accessCode || activeFreight.id}
+          role="customer"
+        />
+      )}
 
       {/* BOTÓN DE ESCUDO DE SEGURIDAD */}
       <button
