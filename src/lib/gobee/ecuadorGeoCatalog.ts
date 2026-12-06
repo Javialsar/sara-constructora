@@ -192,3 +192,35 @@ export function formatAudienceLabel(aud: GobeeAudienceTarget): string {
   if (aud === 'conductor') return 'Conductores';
   return 'Ambos (Pasajeros y Conductores)';
 }
+
+/**
+ * Convierte un input datetime-local ('YYYY-MM-DDTHH:mm', hora de Ecuador UTC-05:00)
+ * a ISO-8601 con offset explícito para almacenamiento consistente en Postgres timestamptz.
+ */
+export function ecuadorLocalInputToIso(val: string): string {
+  const clean = (val || '').trim();
+  if (!clean) return new Date().toISOString();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clean)) {
+    return `${clean}:00-05:00`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(clean)) {
+    return `${clean}-05:00`;
+  }
+  const parsed = new Date(clean);
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
+/**
+ * Convierte un timestamp ISO/timestamptz al formato 'YYYY-MM-DDTHH:mm' en hora de Ecuador (UTC-05:00).
+ */
+export function isoToEcuadorLocalInput(iso: string): string {
+  const clean = (iso || '').trim();
+  if (!clean) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clean)) {
+    return clean;
+  }
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return clean.slice(0, 16);
+  const ecMs = d.getTime() - 5 * 60 * 60 * 1000;
+  return new Date(ecMs).toISOString().slice(0, 16);
+}

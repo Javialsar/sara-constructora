@@ -319,23 +319,28 @@ export default function AdminGobeePromotionsPanel({
   const handleSaveBaseConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingBase(true);
-    const res = await saveGobeeBasePromotionsConfigAction({
-      welcomeFreeRideEnabled: welcomeEnabled,
-      welcomeFreeRideUSD: welcomeUSD,
-      firstRechargeBonusEnabled: firstRechargeEnabled,
-      firstRechargeBonusPct: firstRechargePct,
-      firstRechargeMinUSD,
-      firstRechargeMaxBonusUSD,
-      rechargeAmountsUSD: baseAmounts,
-      maxPromoPerTripUSD,
-    });
-    setSavingBase(false);
+    try {
+      const res = await saveGobeeBasePromotionsConfigAction({
+        welcomeFreeRideEnabled: welcomeEnabled,
+        welcomeFreeRideUSD: welcomeUSD,
+        firstRechargeBonusEnabled: firstRechargeEnabled,
+        firstRechargeBonusPct: firstRechargePct,
+        firstRechargeMinUSD,
+        firstRechargeMaxBonusUSD,
+        rechargeAmountsUSD: baseAmounts,
+        maxPromoPerTripUSD,
+      });
 
-    if (res.success) {
-      onToast?.('Configuración Base Permanente de Promociones actualizada en vivo.');
-      await loadBundle();
-    } else if (res.error) {
-      onToast?.(res.error);
+      if (res.success) {
+        onToast?.('Configuración Base Permanente de Promociones actualizada en vivo.');
+        await loadBundle();
+      } else if (res.error) {
+        onToast?.(res.error);
+      }
+    } catch (err: unknown) {
+      onToast?.(err instanceof Error ? err.message : 'Error inesperado al guardar la configuración.');
+    } finally {
+      setSavingBase(false);
     }
   };
 
@@ -407,46 +412,51 @@ export default function AdminGobeePromotionsPanel({
   const handleSaveCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingCampaign(true);
-    const effectiveMode: GobeeRewardMode =
-      tipo === 'PRIMER_VIAJE_REGISTRO'
-        ? 'MONTO_FIJO_USD'
-        : tipo === 'PORCENTAJE_PRIMERA_RECARGA'
-          ? 'PORCENTAJE'
-          : rewardMode;
+    try {
+      const effectiveMode: GobeeRewardMode =
+        tipo === 'PRIMER_VIAJE_REGISTRO'
+          ? 'MONTO_FIJO_USD'
+          : tipo === 'PORCENTAJE_PRIMERA_RECARGA'
+            ? 'PORCENTAJE'
+            : rewardMode;
 
-    const res = await upsertScheduledGobeePromotionAction({
-      id: editingId || undefined,
-      codigo: codigo || undefined,
-      titulo,
-      descripcion,
-      tipo,
-      rewardMode: effectiveMode,
-      valorPorcentaje: effectiveMode === 'PORCENTAJE' ? valorPorcentaje : undefined,
-      valorFijoUSD: effectiveMode === 'MONTO_FIJO_USD' ? valorFijoUSD : undefined,
-      recargaMinimaUSD: tipo === 'PRIMER_VIAJE_REGISTRO' ? 0 : recargaMinimaUSD,
-      topeMaximoBonoUSD,
-      overrideRechargeAmountsUSD: useOverrideAmounts ? overrideAmounts : undefined,
-      fechaInicio,
-      fechaFin,
-      prioridad,
-      alcanceZona,
-      pais,
-      provincia,
-      ciudad,
-      autoNotifyPassengers,
-    });
-    setSavingCampaign(false);
+      const res = await upsertScheduledGobeePromotionAction({
+        id: editingId || undefined,
+        codigo: codigo || undefined,
+        titulo,
+        descripcion,
+        tipo,
+        rewardMode: effectiveMode,
+        valorPorcentaje: effectiveMode === 'PORCENTAJE' ? valorPorcentaje : undefined,
+        valorFijoUSD: effectiveMode === 'MONTO_FIJO_USD' ? valorFijoUSD : undefined,
+        recargaMinimaUSD: tipo === 'PRIMER_VIAJE_REGISTRO' ? 0 : recargaMinimaUSD,
+        topeMaximoBonoUSD,
+        overrideRechargeAmountsUSD: useOverrideAmounts ? overrideAmounts : undefined,
+        fechaInicio,
+        fechaFin,
+        prioridad,
+        alcanceZona,
+        pais,
+        provincia,
+        ciudad,
+        autoNotifyPassengers,
+      });
 
-    if (res.success) {
-      onToast?.(
-        editingId
-          ? 'Campaña promocional actualizada correctamente.'
-          : 'Nueva campaña promocional programada con éxito.'
-      );
-      resetCampaignForm();
-      await loadBundle();
-    } else if (res.error) {
-      onToast?.(res.error);
+      if (res.success) {
+        onToast?.(
+          editingId
+            ? 'Campaña promocional actualizada correctamente.'
+            : 'Nueva campaña promocional programada con éxito.'
+        );
+        resetCampaignForm();
+        await loadBundle();
+      } else if (res.error) {
+        onToast?.(res.error);
+      }
+    } catch (err: unknown) {
+      onToast?.(err instanceof Error ? err.message : 'Error inesperado al guardar la campaña.');
+    } finally {
+      setSavingCampaign(false);
     }
   };
 

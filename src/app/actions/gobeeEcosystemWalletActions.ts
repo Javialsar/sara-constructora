@@ -26,9 +26,8 @@ import {
   calculateBonusForRechargeAmount,
   resolveEffectiveGobeePromotions,
   type EffectiveGobeePromotionsSnapshot,
-  type GobeeBasePromotionsConfig,
-  type GobeeScheduledPromotion,
 } from '@/lib/gobee/gobeePromotionsCatalog';
+import { storeGetBaseConfig, storeListPromotions } from '@/lib/gobee/gobeePromoNotifStore';
 import {
   DEFAULT_CUENTAS_BANCARIAS,
   type CuentaBancariaEmpresa,
@@ -146,22 +145,22 @@ function readEcosystemAccountsFromRaw(rawIndirectos: Record<string, unknown>): C
   return DEFAULT_CUENTAS_BANCARIAS;
 }
 
-function readEffectivePromosFromRaw(
-  rawIndirectos: Record<string, unknown>,
+async function readEffectivePromos(
   zone?: { pais?: string; provincia?: string; ciudad?: string }
-): EffectiveGobeePromotionsSnapshot {
-  const baseCfg = rawIndirectos.gobee_promotions_config as GobeeBasePromotionsConfig | undefined;
-  const scheduled = rawIndirectos.gobee_scheduled_promotions as GobeeScheduledPromotion[] | undefined;
-  return resolveEffectiveGobeePromotions(
-    baseCfg || DEFAULT_GOBEE_BASE_PROMOS_CONFIG,
-    Array.isArray(scheduled) ? scheduled : [],
-    {
+): Promise<EffectiveGobeePromotionsSnapshot> {
+  try {
+    const [baseCfg, scheduled] = await Promise.all([storeGetBaseConfig(), storeListPromotions()]);
+    return resolveEffectiveGobeePromotions(baseCfg, scheduled, {
       now: new Date(),
       pais: zone?.pais || 'Ecuador',
       provincia: zone?.provincia,
       ciudad: zone?.ciudad,
-    }
-  );
+    });
+  } catch {
+    return resolveEffectiveGobeePromotions(DEFAULT_GOBEE_BASE_PROMOS_CONFIG, [], {
+      now: new Date(),
+    });
+  }
 }
 
 async function readLedgerStore(): Promise<{
@@ -252,7 +251,7 @@ export async function grantWelcomeFreeRideBonusServerOnly(params: {
   try {
     if (!params.userId) return;
     const { store, rawIndirectos } = await readLedgerStore();
-    const effective = readEffectivePromosFromRaw(rawIndirectos);
+    const effective = await readEffectivePromos();
 
     if (!effective.welcomeFreeRideEnabled || effective.welcomeFreeRideUSD <= 0) {
       return;
@@ -350,7 +349,7 @@ export async function getClientGobeeWalletAction(zone?: {
 
     const { store, rawIndirectos } = await readLedgerStore();
     const activePromos = store.promos.filter((p) => p.active);
-    const effectivePromotions = readEffectivePromosFromRaw(rawIndirectos, zone);
+    const effectivePromotions = await readEffectivePromos(zone);
     const ecosystemBankAccounts = readEcosystemAccountsFromRaw(rawIndirectos);
 
     const primaryAccount = ecosystemBankAccounts[0];
@@ -617,7 +616,7 @@ export async function rechargeClientGobeeWalletAction(input: {
     // ------------------------------------------------------------------------
     // AGENTE 2: SARA-PROMOS — Evaluación Dinámica de Primera Recarga y Fechas
     // ------------------------------------------------------------------------
-    const effective = readEffectivePromosFromRaw(rawIndirectos, input.zone);
+    const effective = await readEffectivePromos(input.zone);
     const isFirstRecharge = !hasUserRechargedBefore(existingWallet, cleanEmail, store);
 
     const dynamicCalc = calculateBonusForRechargeAmount({
@@ -809,7 +808,7 @@ export async function payTripWithGobeeWalletAction(input: {
     const tripPrice = Math.max(0.5, +(Number(input.amountUSD) || 0).toFixed(2));
     const idemKey = input.idempotencyKey || `pay_trip_${input.fleteId}_${user.id}`;
     const { store, rawIndirectos } = await readLedgerStore();
-    const effective = readEffectivePromosFromRaw(rawIndirectos);
+    const effective = await readEffectivePromos();
 
     const wallet = store.clientWallets[user.id];
     if (!wallet) {

@@ -314,26 +314,35 @@ export default function AdminGobeeNotificationsPanel({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const res = await createScheduledGobeeNotificationAction({
-      titulo,
-      mensaje,
-      audiencia,
-      fechaInicio,
-      fechaFin,
-      alcanceZona,
-      pais,
-      provincia,
-      ciudad,
-    });
-    setSaving(false);
+    try {
+      const res = await createScheduledGobeeNotificationAction({
+        titulo,
+        mensaje,
+        audiencia,
+        fechaInicio,
+        fechaFin,
+        alcanceZona,
+        pais,
+        provincia,
+        ciudad,
+      });
 
-    if (res.success) {
-      setTitulo('');
-      setMensaje('');
-      onToast?.('Notificación almacenada y configurada para ejecución automática.');
-      loadList();
-    } else if (res.error) {
-      onToast?.(res.error);
+      if (res.success) {
+        setTitulo('');
+        setMensaje('');
+        onToast?.('Notificación almacenada y configurada para ejecución automática.');
+        loadList();
+      } else if (res.error) {
+        onToast?.(res.error);
+      }
+    } catch (err: unknown) {
+      onToast?.(
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al guardar la notificación. Intenta nuevamente.'
+      );
+    } finally {
+      setSaving(false);
     }
   };
 

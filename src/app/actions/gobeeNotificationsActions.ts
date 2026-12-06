@@ -2,11 +2,10 @@
 
 // ============================================================================
 // SERVER ACTIONS: MOTOR DE NOTIFICACIONES PROGRAMADAS Y ZONIFICADAS GOBEE
-// Almacenamiento persistente en Supabase + Ejecución automática por fechaInicio /
-// fechaFin, audiencia (pasajero | conductor | ambos) y zona (país | provincia | ciudad)
+// Persistencia en tablas dedicadas (gobee_notificaciones) vía gobeePromoNotifStore
+// con respaldo automático al JSON si aún no se ejecuta la migración SQL.
 // ============================================================================
 
-import { createSupabaseAdminClient } from '@/lib/supabase-server';
 import { requireMasterAdmin } from '@/lib/auth/serverAuthGuard';
 import {
   computeNotificationExecutionStatus,
@@ -15,103 +14,12 @@ import {
   type GobeeScheduledNotification,
   type GobeeZoneScope,
 } from '@/lib/gobee/ecuadorGeoCatalog';
-import { createGobeeRechargePromoAction } from './gobeeEcosystemWalletActions';
-
-function buildSeedNotifications(): GobeeScheduledNotification[] {
-  const now = new Date();
-  const startIso = new Date(now.getTime() - 86400000).toISOString().slice(0, 16);
-  const endYearIso = new Date(now.getFullYear(), 11, 31, 23, 59).toISOString().slice(0, 16);
-
-  return [
-    {
-      id: 'GBN-SEED-NAVIDAD',
-      titulo: '🎄 Promo Navidad GoBee: Recarga $10 y recibe +$3.00 Gratis',
-      mensaje:
-        'Recarga $10.00 USD o más en tu Billetera GoBee y recibe un viaje gratis de hasta $3.00 USD acreditado al instante.',
-      audiencia: 'pasajero',
-      fechaInicio: startIso,
-      fechaFin: endYearIso,
-      alcanceZona: 'pais',
-      pais: 'Ecuador',
-      provincia: '',
-      ciudad: '',
-      bonoRecargaMinUSD: 10,
-      bonoRegaloUSD: 3,
-      pausada: false,
-      createdAt: now.toISOString(),
-    },
-    {
-      id: 'GBN-SEED-CONDUCTOR',
-      titulo: '🚘 Alta Demanda GoBee: Saldo de Retiro Bancario Activo',
-      mensaje:
-        'Conéctate en tu ciudad: todos los viajes pagados con Billetera GoBee acreditan tu ganancia neta directo a tu Saldo de Retiro bancario.',
-      audiencia: 'conductor',
-      fechaInicio: startIso,
-      fechaFin: endYearIso,
-      alcanceZona: 'todos',
-      pais: 'Ecuador',
-      provincia: '',
-      ciudad: '',
-      pausada: false,
-      createdAt: now.toISOString(),
-    },
-  ];
-}
-
-async function readScheduledNotificationsStore(): Promise<{
-  list: GobeeScheduledNotification[];
-  rawIndirectos: Record<string, unknown>;
-}> {
-  const admin = await createSupabaseAdminClient();
-  const { data } = await admin
-    .from('parametros_globales')
-    .select('indirectos_default')
-    .eq('id', 1)
-    .maybeSingle();
-
-  const rawIndirectos = ((data?.indirectos_default as Record<string, unknown>) || {}) as Record<
-    string,
-    unknown
-  >;
-
-  const stored = rawIndirectos.gobee_scheduled_notifications as
-    | GobeeScheduledNotification[]
-    | undefined;
-
-  if (!Array.isArray(stored)) {
-    const seeded = buildSeedNotifications();
-    await admin
-      .from('parametros_globales')
-      .update({
-        indirectos_default: {
-          ...rawIndirectos,
-          gobee_scheduled_notifications: seeded,
-        },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', 1);
-    return { list: seeded, rawIndirectos };
-  }
-
-  return { list: stored, rawIndirectos };
-}
-
-async function writeScheduledNotificationsStore(
-  list: GobeeScheduledNotification[],
-  rawIndirectos: Record<string, unknown>
-): Promise<void> {
-  const admin = await createSupabaseAdminClient();
-  await admin
-    .from('parametros_globales')
-    .update({
-      indirectos_default: {
-        ...rawIndirectos,
-        gobee_scheduled_notifications: list,
-      },
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', 1);
-}
+import {
+  storeDeleteNotification,
+  storeListNotifications,
+  storeSetNotificationPaused,
+  storeUpsertNotification,
+} from '@/lib/gobee/gobeePromoNotifStore';
 
 /**
  * Lista todas las notificaciones almacenadas para el Panel Administrativo de Sara-Viajes (GoBee).
@@ -123,7 +31,7 @@ export async function listAdminGobeeNotificationsAction(): Promise<{
 }> {
   try {
     await requireMasterAdmin();
-    const { list } = await readScheduledNotificationsStore();
+    const list = await storeListNotifications();
     return {
       success: true,
       notifications: list,
@@ -158,7 +66,7 @@ export async function createScheduledGobeeNotificationAction(input: {
   error?: string;
 }> {
   try {
-    await requireMasterAdmin();
+    const auth = await requireMasterAdmin();
 
     const titulo = (input.titulo || '').trim();
     const mensaje = (input.mensaje || '').trim();
@@ -178,9 +86,7 @@ export async function createScheduledGobeeNotificationAction(input: {
       };
     }
 
-    const { list, rawIndirectos } = await readScheduledNotificationsStore();
     const nowIso = new Date().toISOString();
-
     const newItem: GobeeScheduledNotification = {
       id: `GBN-${Date.now().toString().slice(-6)}`,
       titulo,
@@ -205,22 +111,7 @@ export async function createScheduledGobeeNotificationAction(input: {
       createdAt: nowIso,
     };
 
-    const updated = [newItem, ...list].slice(0, 300);
-    await writeScheduledNotificationsStore(updated, rawIndirectos);
-
-    // Si incluye bono promocional de recarga para pasajeros, sincronizar regla con la Billetera
-    if (
-      (input.audiencia === 'pasajero' || input.audiencia === 'ambos') &&
-      newItem.bonoRecargaMinUSD &&
-      newItem.bonoRegaloUSD
-    ) {
-      await createGobeeRechargePromoAction({
-        title: newItem.titulo,
-        description: newItem.mensaje,
-        minRechargeUSD: newItem.bonoRecargaMinUSD,
-        bonusUSD: newItem.bonoRegaloUSD,
-      });
-    }
+    await storeUpsertNotification(newItem, { createdBy: auth.user.id });
 
     return {
       success: true,
@@ -243,11 +134,7 @@ export async function togglePauseGobeeNotificationAction(id: string): Promise<{
 }> {
   try {
     await requireMasterAdmin();
-    const { list, rawIndirectos } = await readScheduledNotificationsStore();
-    const next = list.map((item) =>
-      item.id === id ? { ...item, pausada: !item.pausada } : item
-    );
-    await writeScheduledNotificationsStore(next, rawIndirectos);
+    await storeSetNotificationPaused(id);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -266,9 +153,7 @@ export async function deleteGobeeNotificationAction(id: string): Promise<{
 }> {
   try {
     await requireMasterAdmin();
-    const { list, rawIndirectos } = await readScheduledNotificationsStore();
-    const next = list.filter((item) => item.id !== id);
-    await writeScheduledNotificationsStore(next, rawIndirectos);
+    await storeDeleteNotification(id);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -290,7 +175,7 @@ export async function getActiveZonedNotificationsForBellAction(params: {
   ciudad?: string;
 }): Promise<GobeeScheduledNotification[]> {
   try {
-    const { list } = await readScheduledNotificationsStore();
+    const list = await storeListNotifications();
     const now = new Date();
     const expectedAudience: GobeeAudienceTarget =
       params.role === 'conductor' ? 'conductor' : 'pasajero';
