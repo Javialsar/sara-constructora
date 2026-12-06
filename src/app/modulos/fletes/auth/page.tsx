@@ -277,6 +277,9 @@ function GobeeAuthForm() {
         if (user) {
           const appMeta = (user.app_metadata || {}) as Record<string, unknown>;
           const userMeta = (user.user_metadata || {}) as Record<string, unknown>;
+          if (typeof userMeta.avatar_url === 'string' && userMeta.avatar_url.startsWith('data:')) {
+            await supabase.auth.updateUser({ data: { avatar_url: null } }).catch(() => {});
+          }
           const isDriver = isTransportistaFromMetadata(appMeta, userMeta);
           const rawName =
             String(userMeta.full_name || userMeta.nombre || '').trim() ||
@@ -422,6 +425,10 @@ function GobeeAuthForm() {
 
         const appMeta = data.user?.app_metadata as Record<string, unknown> | undefined;
         const userMeta = data.user?.user_metadata as Record<string, unknown> | undefined;
+
+        if (typeof userMeta?.avatar_url === 'string' && userMeta.avatar_url.startsWith('data:')) {
+          await supabase.auth.updateUser({ data: { avatar_url: null } }).catch(() => {});
+        }
 
         const explicitClientRole =
           String(appMeta?.role || userMeta?.role || '').toLowerCase() === 'cliente_fletes';

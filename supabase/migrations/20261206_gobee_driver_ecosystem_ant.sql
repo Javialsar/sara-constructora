@@ -77,6 +77,11 @@ CREATE TABLE IF NOT EXISTS public.driver_profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 0.1 Limpiar cualquier avatar_url base64 residual en auth.users para evitar HTTP 494 por JWT gigante
+UPDATE auth.users
+SET raw_user_meta_data = raw_user_meta_data - 'avatar_url'
+WHERE (raw_user_meta_data ->> 'avatar_url') LIKE 'data:%';
+
 -- 1. Ampliar public.driver_profiles con cumplimiento ANT y filtro "Rumbo a Destino"
 ALTER TABLE public.driver_profiles
   ADD COLUMN IF NOT EXISTS cedula VARCHAR(10) UNIQUE,
