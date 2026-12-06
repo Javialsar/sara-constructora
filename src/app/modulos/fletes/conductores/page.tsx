@@ -66,6 +66,12 @@ import SaraNetworkStatusPill from '@/components/fletes/SaraNetworkStatusPill';
 import { GobeeBrandBadge } from '@/components/gobee/GobeeBrandBadge';
 import { GobeeNotificationBell } from '@/components/gobee/GobeeNotificationBell';
 import { WelcomeVoiceGreeting } from '@/components/gobee/WelcomeVoiceGreeting';
+import { DriverOnboardingWizard } from '@/components/gobee/driver/DriverOnboardingWizard';
+import { ShiftSelfieCheckModal } from '@/components/gobee/driver/ShiftSelfieCheckModal';
+import { DestinationFilterBar } from '@/components/gobee/driver/DestinationFilterBar';
+import { DriverWalletPanel } from '@/components/gobee/driver/DriverWalletPanel';
+import { ExternalNavPiPBar } from '@/components/gobee/driver/ExternalNavPiPBar';
+import { DriverBidirectionalSos } from '@/components/gobee/driver/DriverBidirectionalSos';
 import { DriverDualPocketCard } from '@/components/gobee/driver/DriverDualPocketCard';
 import GobeeOwnerRentaCard from '@/components/fletes/GobeeOwnerRentaCard';
 import { SaraMtopBalanzasService, LIMITES_VEHICULOS_MTOP } from '@/lib/services/saraMtopBalanzasService';
@@ -104,6 +110,9 @@ export default function MiPerfilFletes() {
   const [planesList, setPlanesList] = useState<any[]>([]);
   const [biometricVerified, setBiometricVerified] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
+  const [shiftSelfieModalOpen, setShiftSelfieModalOpen] = useState<boolean>(false);
+  const [destinationFilterActive, setDestinationFilterActive] = useState<boolean>(false);
+  const [destinationFilterLabel, setDestinationFilterLabel] = useState<string>('');
 
   // Configuración de cuentas bancarias y códigos QR de cobro
   const [bankConfig, setBankConfig] = useState<DriverBankConfig>(() => {
@@ -2034,7 +2043,36 @@ export default function MiPerfilFletes() {
               )}
 
               {/* TARJETA DE RESERVAS DE RENTA ACTIVAS DEL PROPIETARIO (VALIDAR CÓDIGO + LIBERAR VEHÍCULO) */}
-              <div className="px-3 pt-2 lg:px-0 lg:pt-0 shrink-0">
+              <div className="px-3 pt-2 lg:px-0 lg:pt-0 shrink-0 space-y-2">
+                {currentUser?.id && (
+                  <DestinationFilterBar
+                    userId={currentUser.id}
+                    isActive={destinationFilterActive}
+                    destinationLabel={destinationFilterLabel}
+                    onFilterChanged={(active, target) => {
+                      setDestinationFilterActive(active);
+                      setDestinationFilterLabel(target?.label || '');
+                    }}
+                  />
+                )}
+                {tripAccepted && incomingRequest?.coordsDestino && (
+                  <div className="space-y-2">
+                    <ExternalNavPiPBar
+                      lat={incomingRequest.coordsDestino[0]}
+                      lng={incomingRequest.coordsDestino[1]}
+                      label="Destino"
+                    />
+                    <DriverBidirectionalSos
+                      rideId={incomingRequest.fleteId || 'ACTIVE_RIDE'}
+                      rideStatus={tripState === 'in_transit' ? 'IN_PROGRESS' : 'ACCEPTED'}
+                      currentLocation={
+                        driverLocation
+                          ? { lat: driverLocation[0], lng: driverLocation[1] }
+                          : null
+                      }
+                    />
+                  </div>
+                )}
                 <GobeeOwnerRentaCard
                   ownerPlate={profilePlate || currentUser?.user_metadata?.placa || ''}
                   ownerId={currentUser?.id}
@@ -3284,6 +3322,14 @@ export default function MiPerfilFletes() {
           {/* ================================================================ */}
           {activeTab === 'documentos' && (
             <div className="max-w-4xl space-y-6">
+              {currentUser?.id && (
+                <DriverOnboardingWizard
+                  userId={currentUser.id}
+                  initialFullName={currentUser.user_metadata?.full_name || ''}
+                  initialPhone={currentUser.user_metadata?.telefono || ''}
+                  initialPlate={currentUser.user_metadata?.placa || ''}
+                />
+              )}
               <div>
                 <h2 className="text-2xl font-black text-white">Validación de Documentos</h2>
                 <p className="text-xs text-slate-400">Verificación normativa para habilitar viajes y despachos oficiales en el radar.</p>
@@ -3388,6 +3434,12 @@ export default function MiPerfilFletes() {
           {/* ================================================================ */}
           {activeTab === 'billetera' && (
             <div className="space-y-6">
+              {currentUser?.id && (
+                <DriverWalletPanel
+                  userId={currentUser.id}
+                  onRechargeTransferClick={() => setActiveTab('recargas')}
+                />
+              )}
               <div>
                 <h2 className="text-2xl font-black text-white">Billetera Dual: Recargas de Comisión & Saldo de Retiro</h2>
                 <p className="text-xs text-slate-400">Controla por separado tu Saldo de Recargas (para carreras en efectivo) y tu Saldo de Retiro (ganancias pagadas con Billetera GoBee).</p>
@@ -4031,6 +4083,18 @@ export default function MiPerfilFletes() {
       />
 
       {/* Modal de Verificación Biométrica Facial en Vivo (Selfie Liveness Check) */}
+      {currentUser?.id && (
+        <ShiftSelfieCheckModal
+          isOpen={shiftSelfieModalOpen}
+          userId={currentUser.id}
+          driverName={currentUser.user_metadata?.full_name || 'Conductor GoBee'}
+          onClose={() => setShiftSelfieModalOpen(false)}
+          onVerified={() => {
+            setBiometricVerified(true);
+            setShiftSelfieModalOpen(false);
+          }}
+        />
+      )}
       <SaraDriverBiometricCheckModal
         isOpen={isBiometricModalOpen}
         onClose={() => setIsBiometricModalOpen(false)}
