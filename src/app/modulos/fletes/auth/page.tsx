@@ -51,7 +51,7 @@ import {
 } from '@/lib/gobee/gobeePromotionsCatalog';
 import { GOBEE_BRAND } from '@/lib/gobee/gobeeTypes';
 import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
-import { speakGobeeText } from '@/components/gobee/WelcomeVoiceGreeting';
+import { speakGobeeText, unlockGobeeSpeech } from '@/components/gobee/WelcomeVoiceGreeting';
 
 const AUTOFILL_DARK_CLASS =
   '[&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#090f1d] [&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc] [&:-webkit-autofill]:caret-white';
@@ -385,18 +385,18 @@ function GobeeAuthForm() {
       navigateWithFreshSession(destination);
     };
 
-    // Permanece al menos 3.5 segundos y espera a que termine el saludo (tope máximo 6.5 s)
+    // Permanece al menos 4.0 segundos y espera a que termine el saludo completo (tope máximo 8.0 s)
     setTimeout(() => {
       minDelayElapsed = true;
       tryNavigate();
-    }, 3500);
+    }, 4000);
 
     setTimeout(() => {
       if (!navigated) {
         navigated = true;
         navigateWithFreshSession(destination);
       }
-    }, 6500);
+    }, 8000);
 
     speakGobeeText(voiceMsg, false, () => {
       speechFinished = true;
@@ -406,6 +406,7 @@ function GobeeAuthForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    unlockGobeeSpeech();
     setError(null);
     setLoading(true);
 

@@ -39,6 +39,23 @@ function selectBestSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesis
   return spanishVoices[0];
 }
 
+let activeGobeeUtterance: SpeechSynthesisUtterance | null = null;
+
+export function unlockGobeeSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const primer = new SpeechSynthesisUtterance(' ');
+    primer.volume = 0;
+    primer.rate = 10;
+    synth.speak(primer);
+    synth.resume();
+  } catch {
+    // Silencioso
+  }
+}
+
 export function speakGobeeText(
   text: string,
   muted: boolean,
@@ -52,38 +69,33 @@ export function speakGobeeText(
     const synth = window.speechSynthesis;
     synth.cancel();
 
-    const doSpeak = () => {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'es-EC';
-      utterance.rate = 0.98;
-      utterance.pitch = 1.04;
-      utterance.volume = 1.0;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-EC';
+    utterance.rate = 0.96;
+    utterance.pitch = 1.03;
+    utterance.volume = 1.0;
 
-      if (onEnd) {
-        utterance.onend = () => onEnd();
-        utterance.onerror = () => onEnd();
-      }
+    const bestVoice = selectBestSpanishVoice(synth.getVoices());
+    if (bestVoice) {
+      utterance.voice = bestVoice;
+    }
 
-      const bestVoice = selectBestSpanishVoice(synth.getVoices());
-      if (bestVoice) {
-        utterance.voice = bestVoice;
-      }
-      synth.speak(utterance);
+    // Retener referencia global para evitar que Chrome haga GC del utterance a mitad de frase
+    activeGobeeUtterance = utterance;
+
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      activeGobeeUtterance = null;
+      onEnd?.();
     };
 
-    if (synth.getVoices().length > 0) {
-      doSpeak();
-    } else {
-      let spoken = false;
-      const onReady = () => {
-        if (spoken) return;
-        spoken = true;
-        synth.removeEventListener?.('voiceschanged', onReady);
-        doSpeak();
-      };
-      synth.addEventListener?.('voiceschanged', onReady);
-      setTimeout(onReady, 180);
-    }
+    utterance.onend = finishOnce;
+    utterance.onerror = finishOnce;
+
+    synth.speak(utterance);
+    synth.resume();
   } catch {
     onEnd?.();
   }
