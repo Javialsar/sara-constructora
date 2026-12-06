@@ -2458,6 +2458,7 @@ export default function SaraFletesEngine() {
                                 antCertified: true,
                                 mtopRegistry: 'MTOP-REG-2026-LOJA-89',
                                 matriculaYear: 2026,
+                                avatarUrl: assignedDriver.avatarUrl || null,
                                 insuranceActive: true,
                                 photoInitial: assignedDriver.driverName.charAt(0)
                               });

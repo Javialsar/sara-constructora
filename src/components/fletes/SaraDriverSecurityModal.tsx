@@ -30,6 +30,7 @@ export interface DriverSecurityProfile {
   cooperativeName?: string;
   insuranceActive: boolean;
   photoInitial?: string;
+  avatarUrl?: string | null;
 }
 
 interface SaraDriverSecurityModalProps {
@@ -62,9 +63,17 @@ export function SaraDriverSecurityModal({
 
         {/* Cabecera del Conductor */}
         <div className="flex items-center gap-3.5 pt-1">
-          <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center font-black text-xl shadow-inner shrink-0">
-            {driver.photoInitial || driver.driverName.charAt(0)}
-          </div>
+          {driver.avatarUrl ? (
+            <img
+              src={driver.avatarUrl}
+              alt={driver.driverName}
+              className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-400 shadow-md shrink-0"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center font-black text-xl shadow-inner shrink-0">
+              {driver.photoInitial || driver.driverName.charAt(0)}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h3 className="text-base font-black text-white truncate">{driver.driverName}</h3>

@@ -114,6 +114,34 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      if (!driverAvatarUrl && data?.conductor_nombre) {
+        try {
+          const targetName = String(data.conductor_nombre).trim().toLowerCase();
+          const { data: usersPage } = await admin.auth.admin.listUsers({ perPage: 100 });
+          const matchedUser = (usersPage?.users || []).find(
+            (u) => String(u.user_metadata?.full_name || '').trim().toLowerCase() === targetName
+          );
+          if (matchedUser) {
+            const metaAvatar = matchedUser.user_metadata?.avatar_url;
+            if (typeof metaAvatar === 'string' && metaAvatar.startsWith('http')) {
+              driverAvatarUrl = metaAvatar;
+            } else {
+              const { data: files } = await admin.storage
+                .from('gobee-avatars')
+                .list('', { search: `${matchedUser.id}.jpg`, limit: 1 });
+              if (Array.isArray(files) && files.some((f) => f.name === `${matchedUser.id}.jpg`)) {
+                const { data: pub } = admin.storage
+                  .from('gobee-avatars')
+                  .getPublicUrl(`${matchedUser.id}.jpg`);
+                driverAvatarUrl = pub.publicUrl;
+              }
+            }
+          }
+        } catch {
+          // Silencioso si listUsers falla
+        }
+      }
+
       if (!driverAvatarUrl && data?.conductor_id) {
         const { data: authUser } = await admin.auth.admin.getUserById(String(data.conductor_id));
         const metaAvatar = authUser?.user?.user_metadata?.avatar_url;
