@@ -295,7 +295,7 @@ function GobeeAuthForm() {
             if (!cancelled) {
               navigateWithFreshSession(destination);
             }
-          }, 1250);
+          }, 3200);
           return;
         }
       } catch {
@@ -366,16 +366,39 @@ function GobeeAuthForm() {
       ? `Hola ${cleanName}, bienvenido a GoBee, hoy será nuestro mejor día, muchos éxitos.`
       : `${salutation} ${cleanName}, ${female ? 'bienvenida' : 'bienvenido'} a GoBee, el mejor servicio de viajes, siéntete ${female ? 'segura' : 'seguro'}.`;
 
-    speakGobeeText(voiceMsg, false);
-
     setReturningUserSplash({
       name: cleanName,
       destination,
       isDriver,
     });
-    setTimeout(() => {
+
+    let navigated = false;
+    let minDelayElapsed = false;
+    let speechFinished = false;
+
+    const tryNavigate = () => {
+      if (navigated || !minDelayElapsed || !speechFinished) return;
+      navigated = true;
       navigateWithFreshSession(destination);
-    }, 2800);
+    };
+
+    // Permanece al menos 3.5 segundos y espera a que termine el saludo (tope máximo 6.5 s)
+    setTimeout(() => {
+      minDelayElapsed = true;
+      tryNavigate();
+    }, 3500);
+
+    setTimeout(() => {
+      if (!navigated) {
+        navigated = true;
+        navigateWithFreshSession(destination);
+      }
+    }, 6500);
+
+    speakGobeeText(voiceMsg, false, () => {
+      speechFinished = true;
+      tryNavigate();
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

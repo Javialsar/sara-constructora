@@ -39,8 +39,13 @@ function selectBestSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesis
   return spanishVoices[0];
 }
 
-export function speakGobeeText(text: string, muted: boolean): void {
+export function speakGobeeText(
+  text: string,
+  muted: boolean,
+  onEnd?: () => void
+): void {
   if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onEnd?.();
     return;
   }
   try {
@@ -53,6 +58,11 @@ export function speakGobeeText(text: string, muted: boolean): void {
       utterance.rate = 0.98;
       utterance.pitch = 1.04;
       utterance.volume = 1.0;
+
+      if (onEnd) {
+        utterance.onend = () => onEnd();
+        utterance.onerror = () => onEnd();
+      }
 
       const bestVoice = selectBestSpanishVoice(synth.getVoices());
       if (bestVoice) {
@@ -75,7 +85,7 @@ export function speakGobeeText(text: string, muted: boolean): void {
       setTimeout(onReady, 180);
     }
   } catch {
-    // Silencioso si speechSynthesis está bloqueado
+    onEnd?.();
   }
 }
 
