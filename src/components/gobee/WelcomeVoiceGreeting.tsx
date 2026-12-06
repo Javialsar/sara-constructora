@@ -11,30 +11,69 @@ export interface WelcomeVoiceGreetingProps {
 }
 
 const GREETINGS: Record<'PASSENGER' | 'DRIVER', string> = {
-  PASSENGER: '¡Hola! Bienvenido a GoBee, tu viaje seguro comienza aquí. ¿A dónde vamos hoy?',
-  DRIVER: '¡Bienvenido a GoBee Conductor! Tu red GPS está activa. Te deseamos una excelente jornada.',
+  PASSENGER: '¡Hola! Bienvenido a GoBee, el mejor servicio de viajes. Siéntete seguro.',
+  DRIVER: '¡Hola! Bienvenido a GoBee, hoy será nuestro mejor día, muchos éxitos.',
 };
+
+function selectBestSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+  const spanishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+  if (spanishVoices.length === 0) return null;
+
+  const preferredPatterns = [
+    /natural/i,
+    /neural/i,
+    /google.*espa[nñ]ol/i,
+    /dalia|sabina|raul|paulina|monica|jorge|sofia|camila/i,
+    /es-ec/i,
+    /es-mx|es-co|es-419|es-us/i,
+  ];
+
+  for (const pattern of preferredPatterns) {
+    const match = spanishVoices.find(
+      (v) => pattern.test(v.name) || pattern.test(v.lang)
+    );
+    if (match) return match;
+  }
+
+  return spanishVoices[0];
+}
 
 export function speakGobeeText(text: string, muted: boolean): void {
   if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return;
   }
   try {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'es-EC';
-    utterance.rate = 1.02;
-    utterance.pitch = 1.0;
+    const synth = window.speechSynthesis;
+    synth.cancel();
 
-    const voices = window.speechSynthesis.getVoices();
-    const spanishVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith('es-ec')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('es-419')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('es'));
-    if (spanishVoice) {
-      utterance.voice = spanishVoice;
+    const doSpeak = () => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'es-EC';
+      utterance.rate = 0.98;
+      utterance.pitch = 1.04;
+      utterance.volume = 1.0;
+
+      const bestVoice = selectBestSpanishVoice(synth.getVoices());
+      if (bestVoice) {
+        utterance.voice = bestVoice;
+      }
+      synth.speak(utterance);
+    };
+
+    if (synth.getVoices().length > 0) {
+      doSpeak();
+    } else {
+      let spoken = false;
+      const onReady = () => {
+        if (spoken) return;
+        spoken = true;
+        synth.removeEventListener?.('voiceschanged', onReady);
+        doSpeak();
+      };
+      synth.addEventListener?.('voiceschanged', onReady);
+      setTimeout(onReady, 180);
     }
-    window.speechSynthesis.speak(utterance);
   } catch {
     // Silencioso si speechSynthesis está bloqueado
   }

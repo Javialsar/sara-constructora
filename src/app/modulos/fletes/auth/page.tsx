@@ -337,6 +337,21 @@ function GobeeAuthForm() {
     setReturningUserSplash(null);
   };
 
+  const isLikelyFemaleName = (firstName: string): boolean => {
+    const lower = firstName.trim().toLowerCase();
+    if (!lower) return false;
+    const maleExceptions = new Set(['borja', 'luca', 'bautista', 'joshua', 'noa', 'ezra']);
+    if (maleExceptions.has(lower)) return false;
+    return lower.endsWith('a');
+  };
+
+  const getTimeSalutation = () =>
+    greeting.period === 'morning'
+      ? 'Buenos días'
+      : greeting.period === 'afternoon'
+        ? 'Buenas tardes'
+        : 'Buenas noches';
+
   const triggerWelcomeAndRedirect = (
     firstName: string,
     destination: string,
@@ -349,9 +364,13 @@ function GobeeAuthForm() {
         '1'
       );
     }
+
+    const salutation = getTimeSalutation();
+    const female = isLikelyFemaleName(cleanName);
     const voiceMsg = isDriver
-      ? `¡Hola ${cleanName}! Bienvenido a GoBee Conductor, tu cabina y red GPS están activas.`
-      : `¡Hola ${cleanName}! Bienvenido a GoBee, tu viaje seguro comienza aquí.`;
+      ? `Hola ${cleanName}, bienvenido a GoBee, hoy será nuestro mejor día, muchos éxitos.`
+      : `${salutation} ${cleanName}, ${female ? 'bienvenida' : 'bienvenido'} a GoBee, el mejor servicio de viajes, siéntete ${female ? 'segura' : 'seguro'}.`;
+
     speakGobeeText(voiceMsg, false);
 
     setReturningUserSplash({
@@ -361,7 +380,7 @@ function GobeeAuthForm() {
     });
     setTimeout(() => {
       navigateWithFreshSession(destination);
-    }, 1500);
+    }, 2800);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -454,56 +473,101 @@ function GobeeAuthForm() {
   const PeriodIcon =
     greeting.period === 'morning' ? Sunrise : greeting.period === 'afternoon' ? Sun : MoonStar;
 
-  // Pantalla de Reingreso Mágico (1.25s) cuando el usuario ya tiene sesión en su teléfono
+  // Pantalla de Bienvenida Honeycomb Premium después de autenticar
   if (returningUserSplash) {
-    const salutation =
-      greeting.period === 'morning'
-        ? '¡Buenos días'
-        : greeting.period === 'afternoon'
-          ? '¡Buenas tardes'
-          : '¡Buenas noches';
+    const salutation = getTimeSalutation();
+    const female = isLikelyFemaleName(returningUserSplash.name);
 
     return (
-      <main className="relative min-h-dvh bg-[#070B14] text-white flex flex-col items-center justify-center px-6 text-center overflow-hidden">
+      <main className="relative min-h-dvh bg-[#070B14] text-white flex flex-col items-center justify-center px-5 text-center overflow-hidden">
+        {/* Trama Honeycomb sutil */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 600 600"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.06]"
+        >
+          <defs>
+            <pattern id="authSplashHex" width="52" height="90" patternUnits="userSpaceOnUse">
+              <path
+                d="M26 0L52 15V45L26 60L0 45V15L26 0ZM26 60V90"
+                fill="none"
+                stroke="#FDBE3B"
+                strokeWidth="1.4"
+              />
+            </pattern>
+          </defs>
+          <rect width="600" height="600" fill="url(#authSplashHex)" />
+        </svg>
+
         <div
-          className={`pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full blur-3xl ${greeting.topGlow}`}
+          className={`pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full blur-3xl ${greeting.topGlow}`}
         />
         <div
-          className={`pointer-events-none absolute -bottom-24 -left-24 w-80 h-80 rounded-full blur-3xl ${greeting.bottomGlow}`}
+          className={`pointer-events-none absolute -bottom-24 -left-24 w-96 h-96 rounded-full blur-3xl ${greeting.bottomGlow}`}
         />
 
-        <div className="relative z-10 max-w-sm w-full space-y-6">
+        <div className="relative z-10 max-w-md w-full rounded-3xl bg-[#0B1120]/90 backdrop-blur-xl border border-[#FDBE3B]/30 shadow-[0_24px_80px_rgba(0,0,0,0.65)] p-7 sm:p-8 space-y-6">
           <div className="mx-auto flex justify-center">
-            <GobeeHexLogo size="lg" />
+            <div className="relative">
+              <div className="absolute -inset-3 rounded-full bg-[#FDBE3B]/20 blur-xl animate-pulse" />
+              <GobeeHexLogo size="lg" className="relative" />
+            </div>
           </div>
 
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FDBE3B]/15 border border-[#FDBE3B]/35 text-[11px] font-mono tabular-nums font-black text-[#FDBE3B]">
               <PeriodIcon className="w-3.5 h-3.5" />
-              <span>{clockLabel ? `${clockLabel} · ` : ''}SESIÓN VERIFICADA</span>
+              <span>
+                {clockLabel ? `${clockLabel} · ` : ''}
+                {returningUserSplash.isDriver ? 'CABINA VERIFICADA' : 'SESIÓN VERIFICADA'}
+              </span>
             </div>
 
-            <h1 className="font-display text-3xl font-black tracking-tight text-white">
-              {salutation}, <span className="text-[#FDBE3B]">{returningUserSplash.name}!</span>
-            </h1>
-            <p className="text-base font-extrabold text-white/95">
-              ¡Bienvenido a GoBee{returningUserSplash.isDriver ? ' Conductor' : ''}!
-            </p>
-
-            <p className="text-sm text-slate-300">
-              {returningUserSplash.isDriver
-                ? 'Activando tu cabina de socio conductor y radar de viajes...'
-                : pendingRide?.destinationText
-                  ? `Tu viaje hacia ${pendingRide.destinationText} está listo...`
-                  : 'Tu viaje seguro comienza aquí. Conectando radar GPS...'}
-            </p>
+            {returningUserSplash.isDriver ? (
+              <>
+                <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white">
+                  ¡Hola, <span className="text-[#FDBE3B]">{returningUserSplash.name}</span>!
+                </h1>
+                <p className="text-base font-extrabold text-[#FDBE3B]/95">
+                  Bienvenido a GoBee
+                </p>
+                <p className="text-sm sm:text-base font-medium text-slate-200 leading-relaxed">
+                  Hoy será nuestro mejor día. <span className="text-emerald-400 font-bold">¡Muchos éxitos en tu ruta!</span>
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white">
+                  ¡{salutation}, <span className="text-[#FDBE3B]">{returningUserSplash.name}</span>!
+                </h1>
+                <p className="text-base font-extrabold text-[#FDBE3B]/95">
+                  {female ? 'Bienvenida' : 'Bienvenido'} a GoBee
+                </p>
+                <p className="text-sm sm:text-base font-medium text-slate-200 leading-relaxed">
+                  El mejor servicio de viajes. <span className="text-emerald-400 font-bold">Siéntete {female ? 'segura' : 'seguro'} en todo momento.</span>
+                </p>
+              </>
+            )}
           </div>
 
-          <div className="w-48 mx-auto h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div className="h-full w-full bg-[#FDBE3B] animate-pulse rounded-full" />
+          {/* Chips de respaldo */}
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-slate-300">
+            <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10">
+              GPS en vivo
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10">
+              {returningUserSplash.isDriver ? 'Tarifa Justa' : 'Conductores ANT'}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10">
+              SOS 911 24/7
+            </span>
           </div>
 
-          <div className="pt-3">
+          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full w-full bg-gradient-to-r from-[#D97706] via-[#FDBE3B] to-emerald-400 animate-pulse rounded-full" />
+          </div>
+
+          <div className="pt-1">
             <button
               type="button"
               onClick={handleSwitchAccount}
