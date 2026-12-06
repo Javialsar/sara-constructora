@@ -177,7 +177,7 @@ export interface DriverOffer {
 export default function SaraFletesEngine() {
   const router = useRouter();
   
-  const [serviceType, setServiceType] = useState<MultimodalVerticalKey>('fletes');
+  const [serviceType, setServiceType] = useState<MultimodalVerticalKey>('viajes');
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
 
   // Estado real del pasajero autenticado en Supabase Auth

@@ -48,11 +48,14 @@ export async function GET(req: NextRequest) {
         updatedAt: number;
       } | null = null;
 
-      let driverAvatarUrl: string | null = null;
+      let driverAvatarUrl: string | null =
+        typeof data?.conductor_avatar_url === 'string' && data.conductor_avatar_url
+          ? data.conductor_avatar_url
+          : null;
       if (data?.conductor_placa) {
         const { data: presence } = await admin
           .from('gobee_driver_presence')
-          .select('lat, lng, heading, speed_kmh, updated_at')
+          .select('driver_id, lat, lng, heading, speed_kmh, updated_at')
           .eq('plate', String(data.conductor_placa).toUpperCase())
           .maybeSingle();
 
@@ -66,13 +69,31 @@ export async function GET(req: NextRequest) {
           };
         }
 
-        const { data: drvProfile } = await admin
-          .from('driver_profiles')
-          .select('avatar_url')
-          .eq('vehicle_plate', String(data.conductor_placa).toUpperCase())
-          .maybeSingle();
-        if (drvProfile?.avatar_url) {
-          driverAvatarUrl = drvProfile.avatar_url;
+        if (!driverAvatarUrl) {
+          const { data: drvProfile } = await admin
+            .from('driver_profiles')
+            .select('avatar_url')
+            .eq('vehicle_plate', String(data.conductor_placa).toUpperCase())
+            .maybeSingle();
+          if (drvProfile?.avatar_url) {
+            driverAvatarUrl = drvProfile.avatar_url;
+          }
+        }
+
+        if (!driverAvatarUrl && presence?.driver_id) {
+          const { data: authUser } = await admin.auth.admin.getUserById(String(presence.driver_id));
+          const metaAvatar = authUser?.user?.user_metadata?.avatar_url;
+          if (typeof metaAvatar === 'string' && metaAvatar) {
+            driverAvatarUrl = metaAvatar;
+          }
+        }
+      }
+
+      if (!driverAvatarUrl && data?.conductor_id) {
+        const { data: authUser } = await admin.auth.admin.getUserById(String(data.conductor_id));
+        const metaAvatar = authUser?.user?.user_metadata?.avatar_url;
+        if (typeof metaAvatar === 'string' && metaAvatar) {
+          driverAvatarUrl = metaAvatar;
         }
       }
 
@@ -246,6 +267,16 @@ export async function PATCH(req: NextRequest) {
     if (typeof body?.conductorNombre === 'string') updatePayload.conductor_nombre = body.conductorNombre;
     if (typeof body?.conductorPlaca === 'string') updatePayload.conductor_placa = body.conductorPlaca;
     if (typeof body?.conductorTelefono === 'string') updatePayload.conductor_telefono = body.conductorTelefono;
+    if (typeof body?.conductorAvatarUrl === 'string' && body.conductorAvatarUrl) {
+      updatePayload.conductor_avatar_url = body.conductorAvatarUrl;
+      if (typeof body?.conductorId === 'string' && body.conductorId) {
+        await admin
+          .from('driver_profiles')
+          .update({ avatar_url: body.conductorAvatarUrl })
+          .eq('user_id', body.conductorId)
+          .then(() => {}, () => {});
+      }
+    }
     if (typeof body?.vehiculoNombre === 'string') updatePayload.vehiculo_nombre = body.vehiculoNombre;
     if (typeof body?.tarifaAcordada === 'number') updatePayload.tarifa_acordada = body.tarifaAcordada;
 
@@ -257,8 +288,15 @@ export async function PATCH(req: NextRequest) {
     };
 
     let { data, error } = await runUpdate(updatePayload);
-    if (error && error.message?.includes('column') && typeof body?.status === 'string') {
-      const retry = await runUpdate({ status: body.status });
+    if (error && error.message?.includes('column')) {
+      const { conductor_avatar_url: _drop, ...fallbackPayload } = updatePayload;
+      const retry = await runUpdate(
+        Object.keys(fallbackPayload).length > 1
+          ? fallbackPayload
+          : typeof body?.status === 'string'
+            ? { status: body.status }
+            : updatePayload
+      );
       data = retry.data;
       error = retry.error;
     }

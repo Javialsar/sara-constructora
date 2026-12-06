@@ -1204,9 +1204,12 @@ export default function MiPerfilFletes() {
         id: incomingRequest.fleteId,
         codigoAcceso: code,
         status: 'aceptada',
+        conductorId: currentUser?.id || undefined,
         conductorNombre: driverName,
         conductorPlaca: myPlate,
         conductorTelefono: currentUser?.user_metadata?.telefono || '',
+        conductorAvatarUrl:
+          photoPreview || (currentUser?.user_metadata?.avatar_url as string | undefined) || undefined,
         vehiculoNombre: currentUser?.user_metadata?.vehiculo || 'Vehículo Verificado SARA',
         tarifaAcordada: valorFlete,
         driverLat: driverLocation?.[0],
@@ -2527,26 +2530,43 @@ export default function MiPerfilFletes() {
                       className="hidden"
                       accept="image/*"
                       onChange={(e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          const reader = new FileReader();
-                          reader.onload = async (ev) => {
-                            const dataUrl = ev.target?.result as string;
-                            if (!dataUrl) return;
-                            setPhotoPreview(dataUrl);
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = (ev) => {
+                          const rawUrl = ev.target?.result as string;
+                          if (!rawUrl) return;
+                          const img = new Image();
+                          img.onload = async () => {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = 160;
+                            canvas.height = 160;
+                            const ctx = canvas.getContext('2d');
+                            let compactUrl = rawUrl;
+                            if (ctx) {
+                              const minSide = Math.min(img.width, img.height);
+                              const sx = (img.width - minSide) / 2;
+                              const sy = (img.height - minSide) / 2;
+                              ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
+                              compactUrl = canvas.toDataURL('image/jpeg', 0.78);
+                            }
+                            setPhotoPreview(compactUrl);
                             if (currentUser?.id) {
                               try {
-                                window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, dataUrl);
+                                window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, compactUrl);
                               } catch {}
-                              await supabase.auth.updateUser({ data: { avatar_url: dataUrl } }).catch(() => {});
+                              await supabase.auth.updateUser({ data: { avatar_url: compactUrl } }).catch(() => {});
                               await supabase
                                 .from('driver_profiles')
-                                .update({ avatar_url: dataUrl })
+                                .update({ avatar_url: compactUrl })
                                 .eq('user_id', currentUser.id)
                                 .then(() => {}, () => {});
+                              showToast('Foto de perfil actualizada y sincronizada.');
                             }
                           };
-                          reader.readAsDataURL(e.target.files[0]);
-                        }
+                          img.src = rawUrl;
+                        };
+                        reader.readAsDataURL(file);
                       }}
                     />
                   </div>
