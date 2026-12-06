@@ -116,6 +116,31 @@ export default function MiPerfilFletes() {
   const qrPayphoneFileRef = useRef<HTMLInputElement>(null);
   const qrGuayaquilFileRef = useRef<HTMLInputElement>(null);
 
+  // Cargar foto de perfil guardada del conductor
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const metaAvatar = currentUser.user_metadata?.avatar_url as string | undefined;
+    if (metaAvatar) {
+      setPhotoPreview(metaAvatar);
+      return;
+    }
+    try {
+      const localAvatar = window.localStorage.getItem(`gobee_driver_avatar_${currentUser.id}`);
+      if (localAvatar) {
+        setPhotoPreview(localAvatar);
+        return;
+      }
+    } catch {}
+    supabase
+      .from('driver_profiles')
+      .select('avatar_url')
+      .eq('user_id', currentUser.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.avatar_url) setPhotoPreview(data.avatar_url);
+      });
+  }, [currentUser, supabase]);
+
   // Cargar datos bancarios guardados en Supabase o Local
   useEffect(() => {
     const currentPlate = currentUser?.user_metadata?.placa || '';
@@ -666,6 +691,7 @@ export default function MiPerfilFletes() {
         offeredPrice: newPrice,
         isCounterOffer: true,
         phone: '0993849182',
+        avatarUrl: photoPreview || (currentUser?.user_metadata?.avatar_url as string | undefined),
         coords: driverLocation,
         timestamp: Date.now()
       }
@@ -1186,6 +1212,7 @@ export default function MiPerfilFletes() {
         driverName,
         plate: myPlate,
         vehicleName: currentUser?.user_metadata?.vehiculo || 'Vehículo Verificado SARA',
+        avatarUrl: photoPreview || (currentUser?.user_metadata?.avatar_url as string | undefined),
         codigoAcceso: code,
         precio: valorFlete,
         coords: driverLocation
@@ -2464,7 +2491,22 @@ export default function MiPerfilFletes() {
                       onChange={(e) => {
                         if (e.target.files && e.target.files[0]) {
                           const reader = new FileReader();
-                          reader.onload = (ev) => setPhotoPreview(ev.target?.result as string);
+                          reader.onload = async (ev) => {
+                            const dataUrl = ev.target?.result as string;
+                            if (!dataUrl) return;
+                            setPhotoPreview(dataUrl);
+                            if (currentUser?.id) {
+                              try {
+                                window.localStorage.setItem(`gobee_driver_avatar_${currentUser.id}`, dataUrl);
+                              } catch {}
+                              await supabase.auth.updateUser({ data: { avatar_url: dataUrl } }).catch(() => {});
+                              await supabase
+                                .from('driver_profiles')
+                                .update({ avatar_url: dataUrl })
+                                .eq('user_id', currentUser.id)
+                                .then(() => {}, () => {});
+                            }
+                          };
                           reader.readAsDataURL(e.target.files[0]);
                         }
                       }}

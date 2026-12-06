@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   CheckCircle, 
   Clock, 
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SaraMaskedCommModal } from './SaraMaskedCommModal';
 import { SaraSafetyCenterModal } from './SaraSafetyCenterModal';
+import { createClient } from '@/lib/supabase/client';
 export interface TripDriverOffer {
   id: string;
   driverName: string;
@@ -30,6 +31,7 @@ export interface TripDriverOffer {
   offeredPrice?: number;
   isCounterOffer?: boolean;
   phone?: string;
+  avatarUrl?: string | null;
 }
 
 interface SaraActiveTripCardProps {
@@ -73,6 +75,50 @@ export function SaraActiveTripCard({
 }: SaraActiveTripCardProps) {
   const [isCommOpen, setIsCommOpen] = useState(false);
   const [isSafetyOpen, setIsSafetyOpen] = useState(false);
+  const [resolvedAvatarUrl, setResolvedAvatarUrl] = useState<string | null>(
+    assignedDriver?.avatarUrl || null
+  );
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+    if (assignedDriver?.avatarUrl) {
+      setResolvedAvatarUrl(assignedDriver.avatarUrl);
+      return;
+    }
+
+    const plate = assignedDriver?.plate?.trim().toUpperCase();
+    const driverId = assignedDriver?.id;
+    if (!plate && !driverId) {
+      setResolvedAvatarUrl(null);
+      return;
+    }
+
+    let active = true;
+    const supabase = createClient();
+    (async () => {
+      try {
+        let query = supabase.from('driver_profiles').select('avatar_url').limit(1);
+        if (plate) {
+          query = query.eq('vehicle_plate', plate);
+        } else if (driverId && !driverId.startsWith('DRV-') && !driverId.startsWith('ASSIGNED_') && !driverId.startsWith('CHOFER_')) {
+          query = query.eq('user_id', driverId);
+        } else {
+          return;
+        }
+        const { data } = await query.maybeSingle();
+        if (active && data?.avatar_url) {
+          setResolvedAvatarUrl(data.avatar_url);
+        }
+      } catch {
+        // Silencioso si la tabla aún no tiene registros
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [assignedDriver?.avatarUrl, assignedDriver?.plate, assignedDriver?.id]);
 
   // Pasos de progreso de viaje
   const currentStep = activeFreight.status === 'delivered' ? 4 : activeFreight.status === 'in_transit' ? 3 : 2;
@@ -94,9 +140,18 @@ export function SaraActiveTripCard({
           title="Ver ficha de seguridad del conductor"
         >
           <div className="relative">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center font-black text-lg shadow-inner group-hover:scale-105 transition-transform">
-              {assignedDriver?.driverName?.charAt(0) || 'C'}
-            </div>
+            {resolvedAvatarUrl && !avatarLoadError ? (
+              <img
+                src={resolvedAvatarUrl}
+                alt={assignedDriver?.driverName || 'Conductor GoBee'}
+                onError={() => setAvatarLoadError(true)}
+                className="w-12 h-12 rounded-2xl object-cover border-2 border-amber-400 shadow-md group-hover:scale-105 transition-transform"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center font-black text-lg shadow-inner group-hover:scale-105 transition-transform">
+                {assignedDriver?.driverName?.charAt(0) || 'C'}
+              </div>
+            )}
             <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-slate-950 rounded-full flex items-center justify-center">
               <span className="w-1.5 h-1.5 bg-white rounded-full animate-ping"></span>
             </span>

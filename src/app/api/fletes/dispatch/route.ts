@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
         updatedAt: number;
       } | null = null;
 
+      let driverAvatarUrl: string | null = null;
       if (data?.conductor_placa) {
         const { data: presence } = await admin
           .from('gobee_driver_presence')
@@ -64,11 +65,20 @@ export async function GET(req: NextRequest) {
             updatedAt: new Date(presence.updated_at).getTime(),
           };
         }
+
+        const { data: drvProfile } = await admin
+          .from('driver_profiles')
+          .select('avatar_url')
+          .eq('vehicle_plate', String(data.conductor_placa).toUpperCase())
+          .maybeSingle();
+        if (drvProfile?.avatar_url) {
+          driverAvatarUrl = drvProfile.avatar_url;
+        }
       }
 
       return NextResponse.json({
         success: true,
-        request: data,
+        request: data ? { ...data, conductor_avatar_url: driverAvatarUrl || data.conductor_avatar_url || null } : null,
         driverTelemetry,
       });
     }

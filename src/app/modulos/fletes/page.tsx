@@ -171,6 +171,7 @@ export interface DriverOffer {
   offeredPrice: number;
   isCounterOffer: boolean;
   phone: string;
+  avatarUrl?: string | null;
 }
 
 export default function SaraFletesEngine() {
@@ -885,7 +886,8 @@ export default function SaraFletesEngine() {
                 distanceMeters: evt.payload.distanceMeters,
                 offeredPrice: evt.payload.offeredPrice,
                 isCounterOffer: evt.payload.isCounterOffer,
-                phone: evt.payload.phone
+                phone: evt.payload.phone,
+                avatarUrl: evt.payload.avatarUrl || null
               },
               ...prev
             ];
@@ -904,7 +906,8 @@ export default function SaraFletesEngine() {
             distanceMeters: 300,
             offeredPrice: evt.payload.precio,
             isCounterOffer: false,
-            phone: '0993849182'
+            phone: '0993849182',
+            avatarUrl: evt.payload.avatarUrl || null
           });
           setActiveFreight((prev) => prev ? {
             ...prev,
@@ -926,7 +929,8 @@ export default function SaraFletesEngine() {
           distanceMeters: 250,
           offeredPrice: evt.payload.precioAcordado,
           isCounterOffer: false,
-          phone: '0995544332'
+          phone: '0995544332',
+          avatarUrl: evt.payload.avatarUrl || null
         });
 
         setActiveFreight((prev) => {
@@ -1251,6 +1255,7 @@ export default function SaraFletesEngine() {
           offeredPrice: acceptedPrice,
           isCounterOffer: false,
           phone: req.conductor_telefono || '',
+          avatarUrl: req.conductor_avatar_url || null,
         });
 
         if (dbStatus === 'aceptada' && activeFreight.status === 'searching') {

@@ -138,6 +138,7 @@ export interface OfertaConductorRealtime {
   offeredPrice: number;
   isCounterOffer: boolean;
   phone: string;
+  avatarUrl?: string;
   coords: [number, number];
   timestamp: number;
 }
@@ -221,6 +222,7 @@ export type FletesRealtimeEvent =
       fleteId: string;
       driverName: string;
       plate: string;
+      avatarUrl?: string;
       codigoAcceso: string;
       precioAcordado: number;
       clienteNombre?: string;
@@ -234,7 +236,7 @@ export type FletesRealtimeEvent =
       material?: string;
       pesoTon?: number;
     } }
-  | { type: 'CHOFER_ACEPTO_FLETE'; payload: { fleteId: string; driverName: string; plate: string; vehicleName: string; codigoAcceso: string; precio: number; coords: [number, number] } }
+  | { type: 'CHOFER_ACEPTO_FLETE'; payload: { fleteId: string; driverName: string; plate: string; vehicleName: string; avatarUrl?: string; codigoAcceso: string; precio: number; coords: [number, number] } }
   | { type: 'FLETE_INICIADO'; payload: { fleteId: string; codigoValidado: string; driverName: string; plate: string; startedAt: number; comisionDebitada: number; nuevoSaldo: number } }
   | { type: 'FLETE_COMPLETADO'; payload: { fleteId: string; codigoAcceso: string; driverName?: string; plate?: string; tarifaFinal?: number } }
   | { type: 'FLETE_CALIFICADO'; payload: { fleteId: string; driverName: string; plate: string; rating: number; comentario?: string; tags?: string[]; metodoPago?: string; montoTotal?: number } }
