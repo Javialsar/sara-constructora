@@ -127,12 +127,7 @@ function GobeeAuthForm() {
         ? 'cliente'
         : null;
 
-  const isRoleLocked = Boolean(
-    rolQuery ||
-      normalizedAppRole ||
-      isRideIntent ||
-      (redirectToQuery && redirectToQuery.includes('/conductores'))
-  );
+  const isRoleLocked = searchParams.get('showRoleSwitch') !== '1';
 
   const initialRole = resolveInitialAuthRole(normalizedAppRole ?? rolQuery, {
     intent: intentQuery,

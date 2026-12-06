@@ -281,7 +281,7 @@ export function resolveInitialAuthRole(
     }
   }
 
-  return optionsOrFallback?.fallbackRole ?? 'transportista';
+  return optionsOrFallback?.fallbackRole ?? 'cliente_fletes';
 }
 
 /**

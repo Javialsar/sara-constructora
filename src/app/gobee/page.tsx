@@ -32,9 +32,9 @@ export default async function GobeePage({ searchParams }: GobeePageProps) {
 
     if (isMobilePhone) {
       if (initialUser) {
-        redirect('/modulos/fletes/auth?welcome=1');
+        redirect('/modulos/fletes/auth?rol=cliente&welcome=1');
       } else {
-        redirect('/modulos/fletes/auth');
+        redirect('/modulos/fletes/auth?rol=cliente');
       }
     }
   }
