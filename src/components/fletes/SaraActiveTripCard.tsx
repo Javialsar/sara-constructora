@@ -89,7 +89,8 @@ export function SaraActiveTripCard({
 
     const plate = assignedDriver?.plate?.trim().toUpperCase();
     const driverId = assignedDriver?.id;
-    if (!plate && !driverId) {
+    const driverName = assignedDriver?.driverName?.trim();
+    if (!plate && !driverId && !driverName) {
       setResolvedAvatarUrl(null);
       return;
     }
@@ -103,6 +104,8 @@ export function SaraActiveTripCard({
           query = query.eq('vehicle_plate', plate);
         } else if (driverId && !driverId.startsWith('DRV-') && !driverId.startsWith('ASSIGNED_') && !driverId.startsWith('CHOFER_')) {
           query = query.eq('user_id', driverId);
+        } else if (driverName) {
+          query = query.eq('full_name', driverName);
         } else {
           return;
         }

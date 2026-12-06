@@ -52,6 +52,18 @@ export async function GET(req: NextRequest) {
         typeof data?.conductor_avatar_url === 'string' && data.conductor_avatar_url
           ? data.conductor_avatar_url
           : null;
+
+      if (!driverAvatarUrl && data?.conductor_id) {
+        const { data: drvById } = await admin
+          .from('driver_profiles')
+          .select('avatar_url')
+          .eq('user_id', String(data.conductor_id))
+          .maybeSingle();
+        if (drvById?.avatar_url) {
+          driverAvatarUrl = drvById.avatar_url;
+        }
+      }
+
       if (data?.conductor_placa) {
         const { data: presence } = await admin
           .from('gobee_driver_presence')
@@ -86,6 +98,19 @@ export async function GET(req: NextRequest) {
           if (typeof metaAvatar === 'string' && metaAvatar) {
             driverAvatarUrl = metaAvatar;
           }
+        }
+      }
+
+      if (!driverAvatarUrl && data?.conductor_nombre) {
+        const { data: drvByName } = await admin
+          .from('driver_profiles')
+          .select('avatar_url')
+          .eq('full_name', String(data.conductor_nombre).trim())
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (drvByName?.avatar_url) {
+          driverAvatarUrl = drvByName.avatar_url;
         }
       }
 
@@ -264,6 +289,9 @@ export async function PATCH(req: NextRequest) {
       if (body.status === 'en_curso') updatePayload.started_at = new Date().toISOString();
       if (body.status === 'completada') updatePayload.completed_at = new Date().toISOString();
     }
+    if (typeof body?.conductorId === 'string' && body.conductorId) {
+      updatePayload.conductor_id = body.conductorId;
+    }
     if (typeof body?.conductorNombre === 'string') updatePayload.conductor_nombre = body.conductorNombre;
     if (typeof body?.conductorPlaca === 'string') updatePayload.conductor_placa = body.conductorPlaca;
     if (typeof body?.conductorTelefono === 'string') updatePayload.conductor_telefono = body.conductorTelefono;
@@ -289,7 +317,7 @@ export async function PATCH(req: NextRequest) {
 
     let { data, error } = await runUpdate(updatePayload);
     if (error && error.message?.includes('column')) {
-      const { conductor_avatar_url: _drop, ...fallbackPayload } = updatePayload;
+      const { conductor_avatar_url: _dropAvatar, conductor_id: _dropId, ...fallbackPayload } = updatePayload;
       const retry = await runUpdate(
         Object.keys(fallbackPayload).length > 1
           ? fallbackPayload
