@@ -1,8 +1,73 @@
 'use client';
-import React, { useState, useMemo, useEffect } from 'react';
-import { Map, Truck, MapPin, Search, Filter, Star, CheckCircle, Navigation, Layers, RotateCcw } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import {
+  AlertTriangle,
+  Download,
+  Filter,
+  Layers,
+  Map,
+  MapPin,
+  Navigation,
+  PhoneCall,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  Star,
+  Truck,
+  Volume2,
+  VolumeX,
+  CheckCircle,
+} from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { SaraFletesRealtimeService } from '@/lib/services/saraFletesRealtimeService';
+import { createClient } from '@/lib/supabase/client';
+import type { MapSosMarker } from './MapLeaflet';
+
+interface SosAlertRecord {
+  id: string;
+  user_id?: string | null;
+  role: string;
+  lat: number | null;
+  lng: number | null;
+  status: string;
+  reason?: string | null;
+  created_at: string;
+}
+
+interface SosEvidenceItem {
+  name: string;
+  path: string;
+  signedUrl: string;
+  createdAt: string | null;
+  size: number | null;
+  isVideo: boolean;
+}
+
+function playSosSirenTone() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(780, now);
+    osc1.frequency.setValueAtTime(980, now + 0.18);
+    osc1.frequency.setValueAtTime(780, now + 0.36);
+    gain1.gain.setValueAtTime(0.14, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.68);
+  } catch {
+    // Browser autoplay policy may block until first interaction
+  }
+}
 
 const MapLeaflet = dynamic(() => import('./MapLeaflet'), {
   ssr: false,
@@ -379,6 +444,11 @@ export default function GlobalMap() {
   const [drivers, setDrivers] = useState<DriverMapItem[]>(INITIAL_DRIVERS);
   const [selectedDriver, setSelectedDriver] = useState<DriverMapItem | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number; ts?: number } | null>(null);
+  const [sosAlerts, setSosAlerts] = useState<SosAlertRecord[]>([]);
+  const [selectedSosId, setSelectedSosId] = useState<string | null>(null);
+  const [sosEvidence, setSosEvidence] = useState<SosEvidenceItem[]>([]);
+  const [sosMuted, setSosMuted] = useState(false);
+  const knownSosIdsRef = useRef<Set<string>>(new Set());
 
   // Filtros Avanzados
   const [searchConductor, setSearchConductor] = useState('');
@@ -520,6 +590,130 @@ export default function GlobalMap() {
       clearTimeout(timer);
     };
   }, [provincia, canton, ciudad]);
+
+  // Suscripción Realtime + Polling SOS y Evidencia Forense
+  const fetchSosState = useCallback(
+    async (explicitAlertId?: string) => {
+      try {
+        const qs = explicitAlertId ? `?alertId=${encodeURIComponent(explicitAlertId)}` : '';
+        const res = await fetch(`/api/admin/gobee/sos${qs}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!json?.success) return;
+
+        const alerts: SosAlertRecord[] = Array.isArray(json.alerts) ? json.alerts : [];
+        setSosAlerts(alerts);
+        if (Array.isArray(json.evidence)) {
+          setSosEvidence(json.evidence);
+        }
+
+        const active = alerts.filter((a) =>
+          ['activa', 'en_atencion', 'ecu911_notificado'].includes(String(a.status || 'activa').toLowerCase())
+        );
+
+        for (const a of active) {
+          if (!knownSosIdsRef.current.has(a.id)) {
+            knownSosIdsRef.current.add(a.id);
+            if (!sosMuted) {
+              playSosSirenTone();
+            }
+            setSelectedSosId((prev) => prev || a.id);
+            if (typeof a.lat === 'number' && typeof a.lng === 'number') {
+              setFocusTarget({ lat: a.lat, lng: a.lng, zoom: 15, ts: Date.now() });
+            }
+          }
+        }
+      } catch {
+        // Non-blocking
+      }
+    },
+    [sosMuted]
+  );
+
+  useEffect(() => {
+    void fetchSosState(selectedSosId || undefined);
+    const interval = setInterval(() => {
+      void fetchSosState(selectedSosId || undefined);
+    }, 8000);
+
+    let channelCleanup: (() => void) | undefined;
+    try {
+      const supabase = createClient();
+      const ch = supabase
+        .channel('admin-gobee-sos-radar')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'fletes_alertas_sos' },
+          () => {
+            void fetchSosState(selectedSosId || undefined);
+          }
+        )
+        .on('broadcast', { event: 'sos_alert' }, () => {
+          void fetchSosState(selectedSosId || undefined);
+        })
+        .subscribe();
+      channelCleanup = () => {
+        void supabase.removeChannel(ch);
+      };
+    } catch {
+      // Realtime optional fallback to 8s polling
+    }
+
+    return () => {
+      clearInterval(interval);
+      channelCleanup?.();
+    };
+  }, [fetchSosState, selectedSosId]);
+
+  const activeSosAlerts = useMemo(
+    () =>
+      sosAlerts.filter((a) =>
+        ['activa', 'en_atencion', 'ecu911_notificado'].includes(String(a.status || 'activa').toLowerCase())
+      ),
+    [sosAlerts]
+  );
+
+  const selectedSos = useMemo(
+    () => activeSosAlerts.find((a) => a.id === selectedSosId) || activeSosAlerts[0] || null,
+    [activeSosAlerts, selectedSosId]
+  );
+
+  const sosMapMarkers: MapSosMarker[] = useMemo(
+    () =>
+      activeSosAlerts
+        .filter((a) => typeof a.lat === 'number' && typeof a.lng === 'number')
+        .map((a) => ({
+          id: a.id,
+          lat: a.lat as number,
+          lng: a.lng as number,
+          role: a.role || 'pasajero',
+          status: a.status || 'activa',
+          reason: a.reason,
+          created_at: a.created_at,
+        })),
+    [activeSosAlerts]
+  );
+
+  const handleSosProtocolUpdate = async (
+    alertId: string,
+    status: 'en_atencion' | 'ecu911_notificado' | 'resuelta'
+  ) => {
+    try {
+      const res = await fetch('/api/admin/gobee/sos', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertId, status }),
+      });
+      if (res.ok) {
+        if (status === 'resuelta' && selectedSosId === alertId) {
+          setSelectedSosId(null);
+        }
+        await fetchSosState();
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
 
   // Filtrado reactivo multidimensional
   const filteredDrivers = useMemo(() => {
@@ -718,12 +912,151 @@ export default function GlobalMap() {
         </div>
       </div>
 
+      {/* BANNER EMERGENCIA SOS EN VIVO */}
+      {activeSosAlerts.length > 0 && (
+        <div className="bg-red-600 text-white px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-red-700 animate-in fade-in">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-white/20 animate-pulse shrink-0">
+              <ShieldAlert className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <p className="text-sm font-black uppercase tracking-wide">
+                🚨 {activeSosAlerts.length} Alerta(s) SOS Activa(s) en Curso
+              </p>
+              {selectedSos && (
+                <p className="text-xs text-red-100 font-mono">
+                  Rol: {selectedSos.role.toUpperCase()} · Estado: {selectedSos.status.toUpperCase()} ·{' '}
+                  {selectedSos.lat?.toFixed(5) ?? 'N/D'}, {selectedSos.lng?.toFixed(5) ?? 'N/D'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedSos && typeof selectedSos.lat === 'number' && typeof selectedSos.lng === 'number' && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFocusTarget({
+                    lat: selectedSos.lat as number,
+                    lng: selectedSos.lng as number,
+                    zoom: 16,
+                    ts: Date.now(),
+                  })
+                }
+                className="min-h-[38px] px-3 rounded-xl bg-white text-red-700 text-xs font-black cursor-pointer"
+              >
+                Centrar en SOS
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSosMuted((m) => !m)}
+              className="min-h-[38px] px-3 rounded-xl bg-red-800/70 hover:bg-red-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {sosMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              {sosMuted ? 'Alarma Silenciada' : 'Silenciar Alarma'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Content Area (Map + Live Directory) */}
       <div className="flex flex-col md:flex-row w-full h-[calc(100vh-240px)] min-h-[580px] relative overflow-hidden">
         
         {/* Map Container */}
         <div className="flex-1 relative w-full h-full min-h-[420px] bg-zinc-200 dark:bg-zinc-900 z-0">
-          <MapLeaflet drivers={filteredDrivers} selectedDriver={selectedDriver} focusTarget={focusTarget} />
+          <MapLeaflet
+            drivers={filteredDrivers}
+            selectedDriver={selectedDriver}
+            focusTarget={focusTarget}
+            sosMarkers={sosMapMarkers}
+            onSelectSos={(sosId) => {
+              setSelectedSosId(sosId);
+              void fetchSosState(sosId);
+            }}
+          />
+
+          {/* PANEL FLOTANTE DE CONTROL SOS & EVIDENCIA FORENSE */}
+          {selectedSos && (
+            <div className="absolute bottom-3 left-3 right-3 md:right-auto md:w-[400px] z-[500] bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-2xl border-2 border-red-500 shadow-2xl p-4 space-y-3 max-h-[340px] overflow-y-auto">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black uppercase">
+                    <AlertTriangle className="w-3 h-3" /> Protocolo SOS · {selectedSos.role}
+                  </span>
+                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mt-1">
+                    {selectedSos.reason || 'Emergencia activada desde la app'}
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {new Date(selectedSos.created_at).toLocaleTimeString('es-EC')}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSosProtocolUpdate(selectedSos.id, 'en_atencion')}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 text-[11px] font-bold cursor-pointer"
+                >
+                  Tomar Control
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSosProtocolUpdate(selectedSos.id, 'ecu911_notificado')}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <PhoneCall className="w-3 h-3" /> ECU-911
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSosProtocolUpdate(selectedSos.id, 'resuelta')}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Marcar Resuelta
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                <p className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                  Evidencia Legal (Audio / Video · Custodia Inmutable)
+                </p>
+                {sosEvidence.length === 0 ? (
+                  <p className="text-xs text-zinc-500">
+                    Esperando fragmentos de audio/video cifrados desde el dispositivo (`sos-evidence`)...
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {sosEvidence.map((ev) => (
+                      <div
+                        key={ev.path}
+                        className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-mono font-bold truncate max-w-[200px]">{ev.name}</span>
+                          <a
+                            href={ev.signedUrl}
+                            download={ev.name}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold hover:underline"
+                          >
+                            <Download className="w-3 h-3" /> Descargar
+                          </a>
+                        </div>
+                        {ev.isVideo ? (
+                          <video src={ev.signedUrl} controls className="w-full rounded-lg max-h-32" />
+                        ) : (
+                          <audio src={ev.signedUrl} controls className="w-full h-8" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Sidebar Panel for Drivers Directory */}

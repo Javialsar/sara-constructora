@@ -37,6 +37,20 @@ const iconEstandar = createCustomIcon('#3b82f6'); // blue-500
 const iconEstandarMoving = createCustomIcon('#3b82f6', true);
 const iconBasico = createCustomIcon('#64748b'); // slate-500
 const iconBasicoMoving = createCustomIcon('#64748b', true);
+const iconSosEmergency = new L.DivIcon({
+  className: 'bg-transparent',
+  html: `
+    <div style="position: relative; display: flex; align-items: center; justify-content: center;">
+      <span style="position: absolute; width: 46px; height: 46px; border-radius: 50%; background: #ef4444; opacity: 0.45; animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;"></span>
+      <div style="background-color: #dc2626; width: 32px; height: 32px; border-radius: 50%; border: 3px solid #ffffff; box-shadow: 0 0 18px rgba(220,38,38,0.85); display: flex; align-items: center; justify-content: center; color: white; font-weight: 900; font-size: 11px; z-index: 5;">
+        SOS
+      </div>
+    </div>
+  `,
+  iconSize: [32, 32],
+  iconAnchor: [16, 16],
+  popupAnchor: [0, -16],
+});
 
 function MapResizeFix() {
   const map = useMap();
@@ -80,14 +94,28 @@ function PanToDriver({ driver }: { driver: any }) {
   return null;
 }
 
+export interface MapSosMarker {
+  id: string;
+  lat: number;
+  lng: number;
+  role: string;
+  status: string;
+  reason?: string | null;
+  created_at?: string;
+}
+
 export default function MapLeaflet({ 
   drivers, 
   selectedDriver,
   focusTarget,
+  sosMarkers = [],
+  onSelectSos,
 }: { 
   drivers: any[];
   selectedDriver?: any;
   focusTarget?: { lat: number; lng: number; zoom: number; ts?: number } | null;
+  sosMarkers?: MapSosMarker[];
+  onSelectSos?: (sosId: string) => void;
 }) {
   // Centro referencial del Ecuador
   const defaultCenter: [number, number] = [-1.8312, -78.1834];
@@ -166,6 +194,35 @@ export default function MapLeaflet({
             </Marker>
           );
         })}
+        {sosMarkers.map((sos) => (
+          <Marker
+            key={`sos-${sos.id}`}
+            position={[sos.lat, sos.lng]}
+            icon={iconSosEmergency}
+            eventHandlers={{
+              click: () => onSelectSos?.(sos.id),
+            }}
+          >
+            <Tooltip permanent direction="top" offset={[0, -20]}>
+              <span className="font-black text-[11px] text-red-700">
+                🚨 SOS {sos.role.toUpperCase()}
+              </span>
+            </Tooltip>
+            <Popup minWidth={240}>
+              <div className="p-1 space-y-1.5">
+                <p className="font-black text-red-600 text-sm">
+                  🚨 ALERTA SOS ({sos.role.toUpperCase()})
+                </p>
+                <p className="text-xs text-slate-700">
+                  {sos.reason || 'Botón de pánico activado'}
+                </p>
+                <p className="text-[11px] font-mono text-slate-500">
+                  Estado: {sos.status.toUpperCase()}
+                </p>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
         {selectedDriver && <PanToDriver driver={selectedDriver} />}
         <FlyToFocusTarget focusTarget={focusTarget} />
       </MapContainer>
