@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Trash2,
   Truck,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -46,6 +47,10 @@ import AdminGobeeDispatchPanel from '@/components/admin/fletes/AdminGobeeDispatc
 import AdminGobeeRentaPanel from '@/components/admin/fletes/AdminGobeeRentaPanel';
 import AdminGobeeSecuritySosPanel from '@/components/admin/fletes/AdminGobeeSecuritySosPanel';
 import AdminGobeeCrmAndAiPanel from '@/components/admin/fletes/AdminGobeeCrmAndAiPanel';
+import {
+  AdminGobeeClientsPanel,
+  type GobeeAdminClientItem,
+} from '@/components/admin/fletes/AdminGobeeClientsPanel';
 import {
   getFletesConductores,
 } from '@/lib/fletes-data';
@@ -97,6 +102,7 @@ type AdminFletesTab =
   | 'mapa'
   | 'despacho'
   | 'vehiculos'
+  | 'clientes'
   | 'renta'
   | 'planes'
   | 'sos'
@@ -111,6 +117,8 @@ export default function AdminFletes() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [clients, setClients] = useState<GobeeAdminClientItem[]>([]);
+  const [loadingDirectory, setLoadingDirectory] = useState<boolean>(true);
   const [recharges, setRecharges] = useState<RechargeRequest[]>([]);
   const [autonomousRecharges, setAutonomousRecharges] = useState<GobeeAutonomousRechargeAudit[]>(
     []
@@ -150,14 +158,36 @@ export default function AdminFletes() {
     }
   }, []);
 
-  useEffect(() => {
-    getFletesConductores().then((data) => {
-      if (data && data.length > 0) {
-        setDrivers(data as unknown as Driver[]);
+  const loadGobeeDirectory = useCallback(async () => {
+    setLoadingDirectory(true);
+    try {
+      const res = await fetch('/api/admin/gobee/directory', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.drivers)) {
+          setDrivers(data.drivers as Driver[]);
+        }
+        if (Array.isArray(data?.clients)) {
+          setClients(data.clients as GobeeAdminClientItem[]);
+        }
+        return;
       }
-    });
+    } catch {
+      // Fallback a getFletesConductores si la API falla
+    } finally {
+      setLoadingDirectory(false);
+    }
+
+    const legacyDrivers = await getFletesConductores();
+    if (legacyDrivers && legacyDrivers.length > 0) {
+      setDrivers(legacyDrivers as unknown as Driver[]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGobeeDirectory();
     loadAutonomousRecharges();
-  }, [loadAutonomousRecharges]);
+  }, [loadGobeeDirectory, loadAutonomousRecharges]);
 
   useEffect(() => {
     if (activeTab === 'recargas') {
@@ -404,6 +434,7 @@ export default function AdminFletes() {
     dashboard: 'Resumen Analítico GoBee',
     despacho: 'Torre de Despacho Multi-Vertical & Backhaul',
     vehiculos: 'Conductores, Vehículos & KYC',
+    clientes: 'Clientes GoBee, Zonas & Ranking Top VIP',
     renta: 'Renta de Vehículos (Estilo Turo) & Escrow',
     planes: 'Planes, Comisiones & Prioridad de Despacho',
     sos: 'Centro SOS en Vivo, UAFE & Bitácora',
@@ -430,6 +461,7 @@ export default function AdminFletes() {
       title: 'Flota & Verticales',
       items: [
         { id: 'vehiculos', label: 'Conductores & KYC', icon: <Truck className="w-4 h-4" /> },
+        { id: 'clientes', label: 'Clientes & Top VIP', icon: <Users className="w-4 h-4" /> },
         { id: 'renta', label: 'Renta (Turo) & Escrow', icon: <Car className="w-4 h-4" /> },
         { id: 'planes', label: 'Planes & Tarifas', icon: <ShieldCheck className="w-4 h-4" /> },
       ],
@@ -654,6 +686,9 @@ export default function AdminFletes() {
       {activeTab === 'dashboard' && <AnalyticsDashboard />}
       {activeTab === 'mapa' && <GlobalMap />}
       {activeTab === 'despacho' && <AdminGobeeDispatchPanel drivers={drivers} onToast={showToast} />}
+      {activeTab === 'clientes' && (
+        <AdminGobeeClientsPanel clients={clients} loading={loadingDirectory} />
+      )}
       {activeTab === 'renta' && <AdminGobeeRentaPanel onToast={showToast} />}
       {activeTab === 'planes' && <PlanManager onToast={showToast} />}
       {activeTab === 'sos' && <AdminGobeeSecuritySosPanel onToast={showToast} />}
