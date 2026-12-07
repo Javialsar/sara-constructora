@@ -302,12 +302,83 @@ const PROVINCE_CENTERS: Record<string, { lat: number; lng: number; zoom: number 
   'Zamora Chinchipe': { lat: -4.0692, lng: -78.9567, zoom: 10 },
 };
 
+const CANTON_CENTERS: Record<string, { lat: number; lng: number }> = {
+  // Loja
+  loja: { lat: -3.9931, lng: -79.2042 },
+  calvas: { lat: -4.3275, lng: -79.5553 },
+  catamayo: { lat: -3.9866, lng: -79.3592 },
+  macará: { lat: -4.3818, lng: -79.9437 },
+  paltas: { lat: -4.0486, lng: -79.6494 },
+  saraguro: { lat: -3.6217, lng: -79.2392 },
+  celica: { lat: -4.1022, lng: -79.9567 },
+  gonzanamá: { lat: -4.2294, lng: -79.4353 },
+  espíndola: { lat: -4.5789, lng: -79.4239 },
+  puyango: { lat: -4.0208, lng: -80.0225 },
+  zapotillo: { lat: -4.3872, lng: -80.2444 },
+  // Pichincha
+  quito: { lat: -0.1807, lng: -78.4678 },
+  rumiñahui: { lat: -0.3341, lng: -78.4481 },
+  mejía: { lat: -0.5117, lng: -78.5672 },
+  cayambe: { lat: 0.0408, lng: -78.1453 },
+  // Guayas
+  guayaquil: { lat: -2.1894, lng: -79.8891 },
+  samborondón: { lat: -1.9617, lng: -79.7267 },
+  daule: { lat: -1.8639, lng: -79.9778 },
+  durán: { lat: -2.1733, lng: -79.8317 },
+  milagro: { lat: -2.134, lng: -79.5872 },
+  playas: { lat: -2.6317, lng: -80.3881 },
+  // Azuay
+  cuenca: { lat: -2.9001, lng: -79.0059 },
+  gualaceo: { lat: -2.8926, lng: -78.7781 },
+  paute: { lat: -2.7794, lng: -78.7611 },
+  // Manabí
+  portoviejo: { lat: -1.0546, lng: -80.4544 },
+  manta: { lat: -0.9677, lng: -80.7089 },
+  chone: { lat: -0.6982, lng: -80.0936 },
+  montecristi: { lat: -1.0458, lng: -80.6589 },
+  jipijapa: { lat: -1.3487, lng: -80.5788 },
+  pedernales: { lat: 0.0717, lng: -80.0525 },
+  // Otras provincias
+  ambato: { lat: -1.2491, lng: -78.6167 },
+  'baños de agua santa': { lat: -1.3928, lng: -78.4269 },
+  pelileo: { lat: -1.3311, lng: -78.5433 },
+  machala: { lat: -3.2581, lng: -79.9554 },
+  pasaje: { lat: -3.3256, lng: -79.8069 },
+  'santa rosa': { lat: -3.4489, lng: -79.9594 },
+  huaquillas: { lat: -3.4752, lng: -80.2308 },
+  'santo domingo': { lat: -0.253, lng: -79.1754 },
+  riobamba: { lat: -1.6635, lng: -78.6546 },
+  ibarra: { lat: 0.3517, lng: -78.1223 },
+  otavalo: { lat: 0.2346, lng: -78.2625 },
+  cotacachi: { lat: 0.3011, lng: -78.2642 },
+  latacunga: { lat: -0.9346, lng: -78.6155 },
+  esmeraldas: { lat: 0.9682, lng: -79.6517 },
+  atacames: { lat: 0.8697, lng: -79.8453 },
+  quinindé: { lat: 0.3333, lng: -79.4667 },
+  babahoyo: { lat: -1.8019, lng: -79.5344 },
+  quevedo: { lat: -1.0286, lng: -79.4635 },
+  'santa elena': { lat: -2.2262, lng: -80.8587 },
+  salinas: { lat: -2.2145, lng: -80.9515 },
+  'la libertad': { lat: -2.233, lng: -80.9104 },
+  tulcán: { lat: 0.8119, lng: -77.7173 },
+  azogues: { lat: -2.7397, lng: -78.8486 },
+  'la troncal': { lat: -2.4236, lng: -79.3397 },
+  pastaza: { lat: -1.4837, lng: -78.0026 },
+  morona: { lat: -2.3087, lng: -78.1114 },
+  tena: { lat: -0.9938, lng: -77.8129 },
+  zamora: { lat: -4.0692, lng: -78.9567 },
+  'lago agrio': { lat: 0.0847, lng: -76.8828 },
+  guaranda: { lat: -1.5926, lng: -79.001 },
+  'santa cruz': { lat: -0.7436, lng: -90.3054 },
+  'san cristóbal': { lat: -0.9022, lng: -89.6103 },
+};
+
 const GEO_CACHE: Record<string, { lat: number; lng: number; zoom: number }> = {};
 
 export default function GlobalMap() {
   const [drivers, setDrivers] = useState<DriverMapItem[]>(INITIAL_DRIVERS);
   const [selectedDriver, setSelectedDriver] = useState<DriverMapItem | null>(null);
-  const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number; ts?: number } | null>(null);
 
   // Filtros Avanzados
   const [searchConductor, setSearchConductor] = useState('');
@@ -402,15 +473,23 @@ export default function GlobalMap() {
     }
 
     if (!cleanSector && !cleanCanton && cleanProv && PROVINCE_CENTERS[cleanProv]) {
-      setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+      setFocusTarget({ ...PROVINCE_CENTERS[cleanProv], ts: Date.now() });
       return;
+    }
+
+    if (!cleanSector && cleanCanton) {
+      const cantonKey = cleanCanton.toLowerCase();
+      if (CANTON_CENTERS[cantonKey]) {
+        setFocusTarget({ ...CANTON_CENTERS[cantonKey], zoom: 12, ts: Date.now() });
+        return;
+      }
     }
 
     const queryParts = [cleanSector, cleanCanton, cleanProv, 'Ecuador'].filter(Boolean);
     const cacheKey = queryParts.join('|').toLowerCase();
     const cached = GEO_CACHE[cacheKey];
     if (cached) {
-      setFocusTarget(cached);
+      setFocusTarget({ ...cached, ts: Date.now() });
       return;
     }
 
@@ -418,30 +497,23 @@ export default function GlobalMap() {
     const timer = setTimeout(async () => {
       try {
         const q = encodeURIComponent(queryParts.join(', '));
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ec&q=${q}`,
-          { headers: { 'Accept-Language': 'es' } }
-        );
+        const res = await fetch(`/api/admin/gobee/geocode?q=${q}`, { cache: 'no-store' });
         if (!res.ok) return;
-        const results = await res.json();
-        if (!cancelled && Array.isArray(results) && results[0]) {
-          const lat = Number(results[0].lat);
-          const lng = Number(results[0].lon);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            const zoom = cleanSector ? 14 : cleanCanton ? 12 : 10;
-            const target = { lat, lng, zoom };
-            GEO_CACHE[cacheKey] = target;
-            setFocusTarget(target);
-          }
+        const result = await res.json();
+        if (!cancelled && result?.success && Number.isFinite(result.lat) && Number.isFinite(result.lng)) {
+          const zoom = cleanSector ? 14 : cleanCanton ? 12 : 10;
+          const target = { lat: Number(result.lat), lng: Number(result.lng), zoom };
+          GEO_CACHE[cacheKey] = target;
+          setFocusTarget({ ...target, ts: Date.now() });
         } else if (!cancelled && cleanProv && PROVINCE_CENTERS[cleanProv]) {
-          setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+          setFocusTarget({ ...PROVINCE_CENTERS[cleanProv], ts: Date.now() });
         }
       } catch {
         if (!cancelled && cleanProv && PROVINCE_CENTERS[cleanProv]) {
-          setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+          setFocusTarget({ ...PROVINCE_CENTERS[cleanProv], ts: Date.now() });
         }
       }
-    }, 350);
+    }, 300);
 
     return () => {
       cancelled = true;

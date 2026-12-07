@@ -60,7 +60,7 @@ function SetBounds({ drivers, hasFocusTarget }: { drivers: any[]; hasFocusTarget
   return null;
 }
 
-function FlyToFocusTarget({ focusTarget }: { focusTarget?: { lat: number; lng: number; zoom: number } | null }) {
+function FlyToFocusTarget({ focusTarget }: { focusTarget?: { lat: number; lng: number; zoom: number; ts?: number } | null }) {
   const map = useMap();
   useEffect(() => {
     if (focusTarget && Number.isFinite(focusTarget.lat) && Number.isFinite(focusTarget.lng)) {
@@ -87,7 +87,7 @@ export default function MapLeaflet({
 }: { 
   drivers: any[];
   selectedDriver?: any;
-  focusTarget?: { lat: number; lng: number; zoom: number } | null;
+  focusTarget?: { lat: number; lng: number; zoom: number; ts?: number } | null;
 }) {
   // Centro referencial del Ecuador
   const defaultCenter: [number, number] = [-1.8312, -78.1834];
