@@ -72,6 +72,7 @@ import { DestinationFilterBar } from '@/components/gobee/driver/DestinationFilte
 import { DriverWalletPanel } from '@/components/gobee/driver/DriverWalletPanel';
 import { ExternalNavPiPBar } from '@/components/gobee/driver/ExternalNavPiPBar';
 import { DriverBidirectionalSos } from '@/components/gobee/driver/DriverBidirectionalSos';
+import { DriverSafetyPermissionsCard } from '@/components/gobee/driver/DriverSafetyPermissionsCard';
 import { LiveTranslatorChat } from '@/components/fletes/LiveTranslatorChat';
 import { DriverDualPocketCard } from '@/components/gobee/driver/DriverDualPocketCard';
 import GobeeOwnerRentaCard from '@/components/fletes/GobeeOwnerRentaCard';
@@ -2798,6 +2799,14 @@ export default function MiPerfilFletes() {
                     <span>{savingProfile ? 'Guardando...' : 'Guardar Cambios del Perfil'}</span>
                   </button>
                 </div>
+
+                {/* Permisos de Seguridad: Micrófono y Cámara */}
+                <DriverSafetyPermissionsCard
+                  userId={currentUser?.id}
+                  initialMicConsent={Boolean(currentUser?.user_metadata?.safety_mic_consent)}
+                  initialCameraConsent={Boolean(currentUser?.user_metadata?.safety_camera_consent)}
+                  onNotify={(msg) => showToast(msg)}
+                />
 
                 {/* Seguridad de la Cuenta: Cambio de Contraseña */}
                 <form
