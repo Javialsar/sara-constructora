@@ -46,8 +46,9 @@ export async function GET(req: NextRequest) {
     await requireMasterAdmin(req);
     const admin = createAdminClient();
 
-    const [presenceRes, profilesRes, driversRes, activeTripsRes] = await Promise.all([
+    const [presenceRes, ubicRes, profilesRes, driversRes, activeTripsRes] = await Promise.all([
       admin.from('gobee_driver_presence').select('*').limit(300),
+      admin.from('fletes_ubicaciones').select('*').limit(300),
       admin.from('driver_profiles').select('*').limit(300),
       admin.from('fletes_conductores').select('*, fletes_planes(nombre)').limit(300),
       admin
@@ -142,6 +143,55 @@ export async function GET(req: NextRequest) {
         ),
         plate: plate || String(dp?.vehicle_plate || 'S/P'),
         tipoVehiculo: String(drv?.tipo_vehiculo || p.category || 'gobee_go'),
+        latitud: lat,
+        longitud: lng,
+        pais: 'Ecuador',
+        provincia: String(drv?.provincia || inferred.provincia),
+        canton: String(drv?.ciudad || inferred.canton),
+        ciudad: String(drv?.ciudad || inferred.ciudad),
+        sector: String(drv?.direccion || activeTrip?.origen || inferred.ciudad),
+        origen: activeTrip?.origen ? String(activeTrip.origen) : 'N/A',
+        destino: activeTrip?.destino ? String(activeTrip.destino) : 'N/A',
+        cliente: activeTrip ? `Viaje ${String(activeTrip.status || 'en curso').toUpperCase()}` : 'N/A',
+      });
+    }
+
+    // 1b. Presencia desde fletes_ubicaciones (conductores que transmiten por /api/fletes/ubicaciones)
+    for (const ub of ubicRes.data || []) {
+      const lat = Number(ub.lat);
+      const lng = Number(ub.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const plate = String(ub.placa || '').toUpperCase();
+      const drvId = ub.conductor_id ? String(ub.conductor_id) : '';
+      const drv = (drvId && driverByUserId.get(drvId)) || (plate ? driverByPlate.get(plate) : undefined);
+      const dp = drvId ? profileByUserId.get(drvId) : undefined;
+      const name = String(dp?.full_name || ub.driver_name || drv?.nombre || 'Conductor GoBee').trim();
+
+      const dedupKey = drvId || plate || name.toLowerCase();
+      if (seenDriverKeys.has(dedupKey)) continue;
+      seenDriverKeys.add(dedupKey);
+      if (plate) seenDriverKeys.add(plate);
+      seenDriverKeys.add(name.toLowerCase());
+
+      const activeTrip =
+        (drvId && tripByDriverId.get(drvId)) ||
+        (plate && tripByPlate.get(plate)) ||
+        tripByDriverName.get(name.toLowerCase());
+      const planRaw = (drv?.fletes_planes as { nombre?: string } | undefined)?.nombre;
+      const inferred = inferNearestEcuadorGeo(lat, lng);
+
+      combined.push({
+        id: drvId || plate || name,
+        name,
+        plan: planRaw === 'VIP' ? 'VIP' : planRaw === 'Estandar' ? 'Estándar' : 'Basico',
+        status: activeTrip ? 'En Viaje' : 'Disponible',
+        vehicle: String(
+          dp?.vehicle_brand
+            ? `${dp.vehicle_brand} ${dp.vehicle_model || ''}`.trim()
+            : drv?.vehiculo || ub.tipo_vehiculo || 'Unidad GoBee'
+        ),
+        plate: plate || String(dp?.vehicle_plate || 'S/P'),
+        tipoVehiculo: String(drv?.tipo_vehiculo || ub.tipo_vehiculo || 'gobee_go'),
         latitud: lat,
         longitud: lng,
         pais: 'Ecuador',

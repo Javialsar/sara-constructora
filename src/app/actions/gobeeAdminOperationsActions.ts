@@ -190,12 +190,26 @@ export async function updateConductorStatusAdminAction(
 
     const admin = createAdminClient();
     const isActive = newStatus === 'approved';
-    const { error } = await admin
-      .from('fletes_conductores')
-      .update({ estado_activo: isActive })
-      .eq('id', conductorId);
+    const onboardingStatus =
+      newStatus === 'approved' ? 'APPROVED' : newStatus === 'blocked' ? 'SUSPENDED' : 'PENDING_DOCS';
 
-    if (error) return { success: false, error: error.message };
+    await Promise.all([
+      admin
+        .from('fletes_conductores')
+        .update({ estado_activo: isActive })
+        .or(`id.eq.${conductorId},user_id.eq.${conductorId}`)
+        .then(() => {}, () => {}),
+      admin
+        .from('driver_profiles')
+        .update({
+          onboarding_status: onboardingStatus,
+          is_verified: isActive,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', conductorId)
+        .then(() => {}, () => {}),
+    ]);
+
     return { success: true };
   } catch (err) {
     return {

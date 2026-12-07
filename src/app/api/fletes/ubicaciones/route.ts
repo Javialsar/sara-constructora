@@ -122,6 +122,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
+    // Sincronizar también en gobee_driver_presence para visibilidad en el Radar Admin
+    if (user?.id) {
+      const drvName = String(
+        body.driverName || body.driver_name || user.user_metadata?.full_name || 'Conductor GoBee'
+      ).slice(0, 120);
+      await admin
+        .rpc('upsert_gobee_driver_presence', {
+          p_driver_id: user.id,
+          p_driver_name: drvName,
+          p_plate: placa,
+          p_category: String(body.tipoVehiculo || body.tipo_vehiculo || 'gobee_go'),
+          p_is_online: body.disponible !== false,
+          p_lat: lat,
+          p_lng: lng,
+          p_heading: Number.isFinite(Number(body.heading)) ? ((Number(body.heading) % 360) + 360) % 360 : 0,
+          p_speed_kmh: Number.isFinite(Number(body.speed)) ? Math.min(200, Math.max(0, Number(body.speed))) : 0,
+          p_accuracy_m: Number.isFinite(Number(body.accuracy)) ? Math.min(500, Math.max(1, Number(body.accuracy))) : 15,
+          p_active_order_id: null,
+        })
+        .then(() => {}, () => {});
+    }
+
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err?.message || 'Error guardando ubicación' }, { status: 500 });

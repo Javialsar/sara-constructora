@@ -142,6 +142,7 @@ export default function AdminFletes() {
   const [filterProvincia, setFilterProvincia] = useState('');
   const [filterCiudad, setFilterCiudad] = useState('');
   const [filterDireccion, setFilterDireccion] = useState('');
+  const [driverStatusFilter, setDriverStatusFilter] = useState<'all' | 'approved' | 'pending' | 'blocked'>('all');
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -326,13 +327,14 @@ export default function AdminFletes() {
   };
 
   const filteredDrivers = drivers.filter((d) => {
+    const matchStatus = driverStatusFilter === 'all' || d.status === driverStatusFilter;
     const matchPlaca =
       d.plate.toLowerCase().includes(searchPlaca.toLowerCase()) ||
       d.name.toLowerCase().includes(searchPlaca.toLowerCase());
     const matchProv = d.province.toLowerCase().includes(filterProvincia.toLowerCase());
     const matchCity = d.city.toLowerCase().includes(filterCiudad.toLowerCase());
     const matchDir = d.address.toLowerCase().includes(filterDireccion.toLowerCase());
-    return matchPlaca && matchProv && matchCity && matchDir;
+    return matchStatus && matchPlaca && matchProv && matchCity && matchDir;
   });
 
   const handleDownloadExcel = async () => {
@@ -740,6 +742,48 @@ export default function AdminFletes() {
 
       {activeTab === 'vehiculos' && (
         <>
+          {/* SEGMENTACIÓN POR ESTADO: ACTIVOS / SUSCRITOS / DADOS DE BAJA */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { key: 'all' as const, label: `Todos (${drivers.length})` },
+                {
+                  key: 'approved' as const,
+                  label: `Activos (${drivers.filter((d) => d.status === 'approved').length})`,
+                },
+                {
+                  key: 'pending' as const,
+                  label: `Suscritos / Revisión (${drivers.filter((d) => d.status === 'pending').length})`,
+                },
+                {
+                  key: 'blocked' as const,
+                  label: `Dados de Baja (${drivers.filter((d) => d.status === 'blocked').length})`,
+                },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setDriverStatusFilter(pill.key)}
+                  className={`min-h-[40px] px-4 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    driverStatusFilter === pill.key
+                      ? 'bg-[#FDBE3B] text-[#09090B] border-[#F59E0B]'
+                      : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadGobeeDirectory()}
+              className="min-h-[40px] px-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingDirectory ? 'animate-spin' : ''}`} />
+              Sincronizar
+            </button>
+          </div>
+
           {/* FILTROS AVANZADOS */}
           <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
