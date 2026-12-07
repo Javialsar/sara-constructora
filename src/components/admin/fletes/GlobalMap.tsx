@@ -275,9 +275,39 @@ const TIPOS_VEHICULOS = [
   { value: 'TRACTO_3S3', label: 'Tráiler / Mula (20T - 30T)' }
 ];
 
+const PROVINCE_CENTERS: Record<string, { lat: number; lng: number; zoom: number }> = {
+  Azuay: { lat: -2.9001, lng: -79.0059, zoom: 10 },
+  Bolívar: { lat: -1.5926, lng: -79.001, zoom: 10 },
+  Cañar: { lat: -2.5597, lng: -78.9394, zoom: 10 },
+  Carchi: { lat: 0.8119, lng: -77.7173, zoom: 10 },
+  Chimborazo: { lat: -1.6635, lng: -78.6546, zoom: 10 },
+  Cotopaxi: { lat: -0.9346, lng: -78.6155, zoom: 10 },
+  'El Oro': { lat: -3.2581, lng: -79.9554, zoom: 10 },
+  Esmeraldas: { lat: 0.9682, lng: -79.6517, zoom: 10 },
+  Galápagos: { lat: -0.7436, lng: -90.3054, zoom: 9 },
+  Guayas: { lat: -2.1894, lng: -79.8891, zoom: 10 },
+  Imbabura: { lat: 0.3517, lng: -78.1223, zoom: 10 },
+  Loja: { lat: -3.9931, lng: -79.2042, zoom: 10 },
+  'Los Ríos': { lat: -1.8019, lng: -79.5344, zoom: 10 },
+  Manabí: { lat: -1.0546, lng: -80.4544, zoom: 9 },
+  'Morona Santiago': { lat: -2.3087, lng: -78.1114, zoom: 9 },
+  Napo: { lat: -0.9938, lng: -77.8129, zoom: 10 },
+  Orellana: { lat: -0.4665, lng: -76.9872, zoom: 10 },
+  Pastaza: { lat: -1.4837, lng: -78.0026, zoom: 9 },
+  Pichincha: { lat: -0.1807, lng: -78.4678, zoom: 10 },
+  'Santa Elena': { lat: -2.2262, lng: -80.8587, zoom: 11 },
+  'Santo Domingo': { lat: -0.253, lng: -79.1754, zoom: 11 },
+  Sucumbíos: { lat: 0.0847, lng: -76.8828, zoom: 9 },
+  Tungurahua: { lat: -1.2491, lng: -78.6167, zoom: 10 },
+  'Zamora Chinchipe': { lat: -4.0692, lng: -78.9567, zoom: 10 },
+};
+
+const GEO_CACHE: Record<string, { lat: number; lng: number; zoom: number }> = {};
+
 export default function GlobalMap() {
   const [drivers, setDrivers] = useState<DriverMapItem[]>(INITIAL_DRIVERS);
   const [selectedDriver, setSelectedDriver] = useState<DriverMapItem | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
 
   // Filtros Avanzados
   const [searchConductor, setSearchConductor] = useState('');
@@ -357,7 +387,67 @@ export default function GlobalMap() {
     setTipoVehiculo('TODOS');
     setFiltroEstado('TODOS');
     setSelectedDriver(null);
+    setFocusTarget({ lat: -1.8312, lng: -78.1834, zoom: 7 });
   };
+
+  // Centrar mapa automáticamente al seleccionar Provincia, Cantón o Sector/Parroquia
+  useEffect(() => {
+    const cleanSector = ciudad.trim();
+    const cleanCanton = canton !== 'Todos los Cantones' ? canton.replace(/\s*\(.*?\)\s*/g, '').trim() : '';
+    const cleanProv = provincia !== 'Todas' ? provincia.trim() : '';
+
+    if (!cleanSector && !cleanCanton && !cleanProv) {
+      setFocusTarget(null);
+      return;
+    }
+
+    if (!cleanSector && !cleanCanton && cleanProv && PROVINCE_CENTERS[cleanProv]) {
+      setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+      return;
+    }
+
+    const queryParts = [cleanSector, cleanCanton, cleanProv, 'Ecuador'].filter(Boolean);
+    const cacheKey = queryParts.join('|').toLowerCase();
+    const cached = GEO_CACHE[cacheKey];
+    if (cached) {
+      setFocusTarget(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const q = encodeURIComponent(queryParts.join(', '));
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ec&q=${q}`,
+          { headers: { 'Accept-Language': 'es' } }
+        );
+        if (!res.ok) return;
+        const results = await res.json();
+        if (!cancelled && Array.isArray(results) && results[0]) {
+          const lat = Number(results[0].lat);
+          const lng = Number(results[0].lon);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            const zoom = cleanSector ? 14 : cleanCanton ? 12 : 10;
+            const target = { lat, lng, zoom };
+            GEO_CACHE[cacheKey] = target;
+            setFocusTarget(target);
+          }
+        } else if (!cancelled && cleanProv && PROVINCE_CENTERS[cleanProv]) {
+          setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+        }
+      } catch {
+        if (!cancelled && cleanProv && PROVINCE_CENTERS[cleanProv]) {
+          setFocusTarget(PROVINCE_CENTERS[cleanProv]);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [provincia, canton, ciudad]);
 
   // Filtrado reactivo multidimensional
   const filteredDrivers = useMemo(() => {
@@ -561,7 +651,7 @@ export default function GlobalMap() {
         
         {/* Map Container */}
         <div className="flex-1 relative w-full h-full min-h-[420px] bg-zinc-200 dark:bg-zinc-900 z-0">
-          <MapLeaflet drivers={filteredDrivers} selectedDriver={selectedDriver} />
+          <MapLeaflet drivers={filteredDrivers} selectedDriver={selectedDriver} focusTarget={focusTarget} />
         </div>
 
         {/* Sidebar Panel for Drivers Directory */}

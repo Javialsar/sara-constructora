@@ -49,14 +49,24 @@ function MapResizeFix() {
   return null;
 }
 
-function SetBounds({ drivers }: { drivers: any[] }) {
+function SetBounds({ drivers, hasFocusTarget }: { drivers: any[]; hasFocusTarget: boolean }) {
   const map = useMap();
   useEffect(() => {
-    if (drivers.length > 0) {
+    if (!hasFocusTarget && drivers.length > 0) {
       const bounds = L.latLngBounds(drivers.map(d => [d.latitud, d.longitud]));
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
     }
-  }, [drivers, map]);
+  }, [drivers, hasFocusTarget, map]);
+  return null;
+}
+
+function FlyToFocusTarget({ focusTarget }: { focusTarget?: { lat: number; lng: number; zoom: number } | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (focusTarget && Number.isFinite(focusTarget.lat) && Number.isFinite(focusTarget.lng)) {
+      map.flyTo([focusTarget.lat, focusTarget.lng], focusTarget.zoom, { duration: 1.0 });
+    }
+  }, [focusTarget, map]);
   return null;
 }
 
@@ -72,10 +82,12 @@ function PanToDriver({ driver }: { driver: any }) {
 
 export default function MapLeaflet({ 
   drivers, 
-  selectedDriver 
+  selectedDriver,
+  focusTarget,
 }: { 
   drivers: any[];
   selectedDriver?: any;
+  focusTarget?: { lat: number; lng: number; zoom: number } | null;
 }) {
   // Centro referencial del Ecuador
   const defaultCenter: [number, number] = [-1.8312, -78.1834];
@@ -155,7 +167,8 @@ export default function MapLeaflet({
           );
         })}
         {selectedDriver && <PanToDriver driver={selectedDriver} />}
-        {!selectedDriver && drivers.length > 0 && <SetBounds drivers={drivers} />}
+        <FlyToFocusTarget focusTarget={focusTarget} />
+        {!selectedDriver && drivers.length > 0 && <SetBounds drivers={drivers} hasFocusTarget={Boolean(focusTarget)} />}
       </MapContainer>
     </div>
   );
