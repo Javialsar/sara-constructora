@@ -8,7 +8,7 @@ interface PlanConfigUI extends PlanConfigItem {
   color: string;
 }
 
-export default function PlanManager() {
+export default function PlanManager({ onToast }: { onToast?: (msg: string) => void }) {
   const [plans, setPlans] = useState<PlanConfigUI[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -92,12 +92,17 @@ export default function PlanManager() {
 
     await saveFletesPlanes(cleanPlans);
     setIsSaving(false);
-    setToastMessage('¡Configuraciones guardadas y sincronizadas en tiempo real con SARA Fletes!');
-    setTimeout(() => setToastMessage(null), 4000);
+    const msg = '¡Configuraciones guardadas y sincronizadas en tiempo real con SARA Fletes!';
+    if (onToast) {
+      onToast(msg);
+    } else {
+      setToastMessage(msg);
+      setTimeout(() => setToastMessage(null), 4000);
+    }
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto bg-gray-50 min-h-screen relative">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 relative">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-fade-in border border-emerald-400">

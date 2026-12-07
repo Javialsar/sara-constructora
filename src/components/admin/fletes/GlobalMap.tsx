@@ -543,7 +543,7 @@ export default function GlobalMap() {
         </div>
 
         {/* Sidebar Panel for Drivers Directory */}
-        <div className="w-full md:w-88 h-full bg-white dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 flex flex-col z-10 shadow-2xl overflow-hidden md:relative absolute right-0 top-0 max-md:max-h-[50%] max-md:bottom-0 max-md:top-auto">
+        <div className="w-full md:w-[352px] h-full bg-white dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 flex flex-col z-10 shadow-2xl overflow-hidden md:relative absolute right-0 top-0 max-md:max-h-[45%] max-md:bottom-0 max-md:top-auto">
           <div className="p-3.5 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 flex items-center justify-between">
             <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center text-xs uppercase tracking-wide">
               <Filter className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />

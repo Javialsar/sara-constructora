@@ -481,7 +481,7 @@ export default function GobeeLandingPortal({
       {/* ===================================================================== */}
       {/* 1. NAVBAR SIMPLIFICADO (SOLO GOBEE PASAJERO | GOBEE CONDUCTOR)        */}
       {/* ===================================================================== */}
-      <GobeePublicNavbar initialUser={initialUser} activeSection="home" theme="dark" />
+      <GobeePublicNavbar initialUser={initialUser} activeSection="home" theme="light" />
 
       {/* ===================================================================== */}
       {/* 2. HERO PRINCIPAL COTIZADOR MULTIMODAL (ESPACIADO LIMPIO SIN CORTE)   */}
@@ -529,7 +529,7 @@ export default function GobeeLandingPortal({
             <div
               role="tablist"
               aria-label="Modalidad GoBee"
-              className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[#F4F4F5] border border-black/10"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[#F4F4F5] border border-black/10"
             >
               {(
                 [

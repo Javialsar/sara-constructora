@@ -5,8 +5,20 @@ import { requireServerAuth } from '@/lib/auth/serverAuthGuard';
 export const dynamic = 'force-dynamic';
 
 // Sin estado en memoria: toda telemetría y despacho se persiste en PostgreSQL + PostGIS
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export async function GET(req: NextRequest) {
   try {
+    await requireServerAuth(req);
     const admin = createAdminClient();
     const { searchParams } = new URL(req.url);
     const codigoAcceso = searchParams.get('codigoAcceso')?.trim();
@@ -111,34 +123,6 @@ export async function GET(req: NextRequest) {
           .maybeSingle();
         if (drvByName?.avatar_url) {
           driverAvatarUrl = drvByName.avatar_url;
-        }
-      }
-
-      if (!driverAvatarUrl && data?.conductor_nombre) {
-        try {
-          const targetName = String(data.conductor_nombre).trim().toLowerCase();
-          const { data: usersPage } = await admin.auth.admin.listUsers({ perPage: 100 });
-          const matchedUser = (usersPage?.users || []).find(
-            (u) => String(u.user_metadata?.full_name || '').trim().toLowerCase() === targetName
-          );
-          if (matchedUser) {
-            const metaAvatar = matchedUser.user_metadata?.avatar_url;
-            if (typeof metaAvatar === 'string' && metaAvatar.startsWith('http')) {
-              driverAvatarUrl = metaAvatar;
-            } else {
-              const { data: files } = await admin.storage
-                .from('gobee-avatars')
-                .list('', { search: `${matchedUser.id}.jpg`, limit: 1 });
-              if (Array.isArray(files) && files.some((f) => f.name === `${matchedUser.id}.jpg`)) {
-                const { data: pub } = admin.storage
-                  .from('gobee-avatars')
-                  .getPublicUrl(`${matchedUser.id}.jpg`);
-                driverAvatarUrl = pub.publicUrl;
-              }
-            }
-          }
-        } catch {
-          // Silencioso si listUsers falla
         }
       }
 
@@ -266,6 +250,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const auth = await requireServerAuth(req);
     const admin = createAdminClient();
     const body = await req.json().catch(() => null);
     const id = typeof body?.id === 'string' && body.id.length >= 8 ? body.id : null;
@@ -275,33 +260,46 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Se requiere id o codigoAcceso.' }, { status: 400 });
     }
 
-    // Persistencia de telemetría GPS del conductor en PostGIS (sin Map en memoria)
+    // Persistencia de telemetría GPS del conductor en PostGIS con guardia anti-spoofing
     if (
       typeof body?.driverLat === 'number' &&
       typeof body?.driverLng === 'number' &&
       Number.isFinite(body.driverLat) &&
       Number.isFinite(body.driverLng)
     ) {
-      try {
-        const { user } = await requireServerAuth(req);
-        const plate = String(body.conductorPlaca || user.user_metadata?.placa || '').trim().toUpperCase();
-        if (plate) {
-          await admin.rpc('upsert_gobee_driver_presence', {
-            p_driver_id: user.id,
-            p_driver_name: String(body.conductorNombre || user.user_metadata?.full_name || 'Conductor Gobee'),
-            p_plate: plate,
-            p_category: String(body.category || 'gobee_go'),
-            p_is_online: true,
-            p_lat: body.driverLat,
-            p_lng: body.driverLng,
-            p_heading: typeof body.heading === 'number' ? body.heading : 0,
-            p_speed_kmh: typeof body.speedKmh === 'number' ? body.speedKmh : 0,
-            p_accuracy_m: typeof body.accuracyM === 'number' ? body.accuracyM : 15,
-            p_active_order_id: null,
-          });
+      const plate = String(body.conductorPlaca || auth.user.user_metadata?.placa || '').trim().toUpperCase();
+      if (plate) {
+        const { data: prevPresence } = await admin
+          .from('gobee_driver_presence')
+          .select('lat, lng, updated_at')
+          .eq('plate', plate)
+          .maybeSingle();
+
+        if (prevPresence && typeof prevPresence.lat === 'number' && typeof prevPresence.lng === 'number' && prevPresence.updated_at) {
+          const dtSec = Math.max(1, (Date.now() - new Date(prevPresence.updated_at).getTime()) / 1000);
+          const distM = haversineMeters(prevPresence.lat, prevPresence.lng, body.driverLat, body.driverLng);
+          const impliedKmh = (distM / dtSec) * 3.6;
+          if (distM > 250 && impliedKmh > 180) {
+            return NextResponse.json(
+              { success: false, error: 'Telemetría GPS rechazada por salto físico imposible (anti-spoofing).' },
+              { status: 422 }
+            );
+          }
         }
-      } catch {
-        // Si es actualización anónima de seguimiento, continuar solo con actualización de estado si existe
+
+        await admin.rpc('upsert_gobee_driver_presence', {
+          p_driver_id: auth.user.id,
+          p_driver_name: String(body.conductorNombre || auth.user.user_metadata?.full_name || 'Conductor Gobee'),
+          p_plate: plate,
+          p_category: String(body.category || 'gobee_go'),
+          p_is_online: true,
+          p_lat: body.driverLat,
+          p_lng: body.driverLng,
+          p_heading: typeof body.heading === 'number' ? body.heading : 0,
+          p_speed_kmh: typeof body.speedKmh === 'number' ? body.speedKmh : 0,
+          p_accuracy_m: typeof body.accuracyM === 'number' ? body.accuracyM : 15,
+          p_active_order_id: null,
+        });
       }
 
       if (!body.status) {

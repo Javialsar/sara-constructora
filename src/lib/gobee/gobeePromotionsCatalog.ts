@@ -289,7 +289,7 @@ export function calculateBonusForRechargeAmount(params: {
  */
 export function computeMarginSustainabilitySemaphore(
   bonusPct: number,
-  avgDriverCommissionPct = 20
+  avgDriverCommissionPct = 13.5
 ): {
   selfFunded: boolean;
   netCashMarginPct: number;

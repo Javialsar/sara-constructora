@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { createSupabaseAdminClient, createSupabaseServerClient } from '@/lib/supabase-server';
-import { requireMasterAdmin } from '@/lib/auth/serverAuthGuard';
+import { requireMasterAdmin, requireServerAuth, type VerifiedServerAuth } from '@/lib/auth/serverAuthGuard';
 import { isTransportistaFromMetadata } from '@/lib/fletes/profilePreference';
 import {
   WELCOME_FREE_RIDE_USD,
@@ -963,6 +963,40 @@ export async function payTripWithGobeeWalletAction(input: {
   }
 }
 
+async function verifyDriverPlateOwnership(
+  admin: Awaited<ReturnType<typeof createSupabaseAdminClient>>,
+  auth: VerifiedServerAuth,
+  cleanPlate: string
+): Promise<boolean> {
+  if (auth.isAdmin) return true;
+  if (!cleanPlate) return false;
+
+  const metaPlate = String(auth.user.user_metadata?.placa || auth.user.user_metadata?.vehicle_plate || '')
+    .trim()
+    .toUpperCase();
+  if (metaPlate && metaPlate === cleanPlate) return true;
+
+  const { data: profile } = await admin
+    .from('driver_profiles')
+    .select('user_id')
+    .eq('vehicle_plate', cleanPlate)
+    .maybeSingle();
+  if (profile?.user_id === auth.user.id) return true;
+
+  const { data: cond } = await admin
+    .from('fletes_conductores')
+    .select('user_id, email')
+    .eq('placa', cleanPlate)
+    .limit(1)
+    .maybeSingle();
+  if (cond?.user_id === auth.user.id) return true;
+  if (cond?.email && auth.user.email && String(cond.email).toLowerCase() === auth.user.email.toLowerCase()) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Consulta la Billetera de Doble Bolsillo del Conductor.
  */
@@ -974,8 +1008,13 @@ export async function getDriverDualWalletAction(plate: string): Promise<{
   solicitudesRetiro: DriverWithdrawalRequest[];
 }> {
   try {
+    const auth = await requireServerAuth();
     const cleanPlate = (plate || '').trim().toUpperCase();
     const [{ store }, admin] = await Promise.all([readLedgerStore(), createSupabaseAdminClient()]);
+    const isOwner = await verifyDriverPlateOwnership(admin, auth, cleanPlate);
+    if (!isOwner) {
+      throw new Error('Acceso denegado: la placa solicitada no pertenece a tu cuenta.');
+    }
 
     let saldoRecargasUSD = 0;
     if (cleanPlate) {
@@ -1022,6 +1061,7 @@ export async function transferDriverRetiroToRecargasAction(input: {
   error?: string;
 }> {
   try {
+    const auth = await requireServerAuth();
     const cleanPlate = (input.plate || '').trim().toUpperCase();
     const amount = +(Number(input.amountUSD) || 0).toFixed(2);
     if (!cleanPlate || amount <= 0) {
@@ -1030,6 +1070,17 @@ export async function transferDriverRetiroToRecargasAction(input: {
         nuevoSaldoRetiroUSD: 0,
         nuevoSaldoRecargasUSD: 0,
         error: 'Ingresa un monto válido para traspasar.',
+      };
+    }
+
+    const admin = await createSupabaseAdminClient();
+    const isOwner = await verifyDriverPlateOwnership(admin, auth, cleanPlate);
+    if (!isOwner) {
+      return {
+        success: false,
+        nuevoSaldoRetiroUSD: 0,
+        nuevoSaldoRecargasUSD: 0,
+        error: 'Acceso denegado: no puedes operar sobre la billetera de otra placa.',
       };
     }
 
@@ -1044,7 +1095,6 @@ export async function transferDriverRetiroToRecargasAction(input: {
       };
     }
 
-    const admin = await createSupabaseAdminClient();
     const { data: cond } = await admin
       .from('fletes_conductores')
       .select('id, saldo_billetera')
@@ -1117,8 +1167,19 @@ export async function requestDriverBankWithdrawalAction(input: {
   error?: string;
 }> {
   try {
+    const auth = await requireServerAuth();
     const cleanPlate = (input.plate || '').trim().toUpperCase();
     const amount = +(Number(input.amountUSD) || 0).toFixed(2);
+
+    const admin = await createSupabaseAdminClient();
+    const isOwner = await verifyDriverPlateOwnership(admin, auth, cleanPlate);
+    if (!isOwner) {
+      return {
+        success: false,
+        nuevoSaldoRetiroUSD: 0,
+        error: 'Acceso denegado: la placa no pertenece a tu sesión autenticada.',
+      };
+    }
 
     if (amount < MIN_DRIVER_WITHDRAWAL_USD) {
       return {
