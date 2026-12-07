@@ -1,7 +1,8 @@
 'use client';
 import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Tooltip, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { User, Truck, MapPin, Hash, Star } from 'lucide-react';
 
 // Solución para iconos faltantes en Leaflet con Next.js
@@ -36,6 +37,17 @@ const iconEstandar = createCustomIcon('#3b82f6'); // blue-500
 const iconEstandarMoving = createCustomIcon('#3b82f6', true);
 const iconBasico = createCustomIcon('#64748b'); // slate-500
 const iconBasicoMoving = createCustomIcon('#64748b', true);
+
+function MapResizeFix() {
+  const map = useMap();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [map]);
+  return null;
+}
 
 function SetBounds({ drivers }: { drivers: any[] }) {
   const map = useMap();
@@ -73,9 +85,11 @@ export default function MapLeaflet({
       <MapContainer 
         center={defaultCenter} 
         zoom={7} 
-        style={{ height: '100%', width: '100%' }}
+        style={{ height: '100%', width: '100%', minHeight: '520px' }}
         zoomControl={false}
       >
+        <ZoomControl position="bottomright" />
+        <MapResizeFix />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

@@ -405,8 +405,30 @@ export default function GlobalMap() {
     });
   }, [drivers, searchConductor, searchPlaca, provincia, canton, ciudad, tipoVehiculo, filtroEstado]);
 
+  useEffect(() => {
+    let active = true;
+    const fetchLiveMap = async () => {
+      try {
+        const res = await fetch('/api/admin/gobee/map', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.success && Array.isArray(json.drivers) && json.drivers.length > 0) {
+          setDrivers(json.drivers);
+        }
+      } catch {
+        // Keep current drivers on transient network errors
+      }
+    };
+    fetchLiveMap();
+    const interval = setInterval(fetchLiveMap, 15000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
+
   return (
-    <div className="w-full h-full min-h-[850px] flex flex-col bg-slate-50 dark:bg-slate-900 rounded-2xl shadow-xl overflow-hidden border border-slate-200 dark:border-slate-800 relative">
+    <div className="w-full flex flex-col bg-white dark:bg-zinc-900 rounded-2xl shadow-sm overflow-hidden border border-zinc-200 dark:border-zinc-800 relative">
       
       {/* Header & Advanced Filter Bar */}
       <div className="p-4 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 z-10 relative space-y-3.5">
@@ -535,10 +557,10 @@ export default function GlobalMap() {
       </div>
 
       {/* Main Content Area (Map + Live Directory) */}
-      <div className="flex-1 flex flex-col md:flex-row w-full h-full relative overflow-hidden">
+      <div className="flex flex-col md:flex-row w-full h-[calc(100vh-240px)] min-h-[580px] relative overflow-hidden">
         
         {/* Map Container */}
-        <div className="flex-1 relative w-full h-full bg-slate-200 dark:bg-slate-900 z-0">
+        <div className="flex-1 relative w-full h-full min-h-[420px] bg-zinc-200 dark:bg-zinc-900 z-0">
           <MapLeaflet drivers={filteredDrivers} selectedDriver={selectedDriver} />
         </div>
 

@@ -1,10 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowLeft,
   Ban,
   Bell,
   Bot,
+  Car,
   Check,
   CheckCircle,
   CreditCard,
@@ -17,17 +20,21 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  Menu,
   Phone,
   QrCode,
   Receipt,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Truck,
   Wallet,
   X,
 } from 'lucide-react';
+import ThemeToggle from '@/components/ThemeToggle';
+import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
 
 import AnalyticsDashboard from '@/components/admin/fletes/AnalyticsDashboard';
 import GlobalMap from '@/components/admin/fletes/GlobalMap';
@@ -100,7 +107,8 @@ type AdminFletesTab =
   | 'promociones';
 
 export default function AdminFletes() {
-  const [activeTab, setActiveTab] = useState<AdminFletesTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<AdminFletesTab>('mapa');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [recharges, setRecharges] = useState<RechargeRequest[]>([]);
@@ -391,265 +399,225 @@ export default function AdminFletes() {
 
   const pendingRechargesCount = recharges.filter((r) => r.status === 'pending').length;
 
+  const TAB_TITLES: Record<AdminFletesTab, string> = {
+    mapa: 'Radar Satelital en Vivo · Ecuador',
+    dashboard: 'Resumen Analítico GoBee',
+    despacho: 'Torre de Despacho Multi-Vertical & Backhaul',
+    vehiculos: 'Conductores, Vehículos & KYC',
+    renta: 'Renta de Vehículos (Estilo Turo) & Escrow',
+    planes: 'Planes, Comisiones & Prioridad de Despacho',
+    sos: 'Centro SOS en Vivo, UAFE & Bitácora',
+    crm_ia: 'Copiloto Operativo IA, CRM & Feature Flags',
+    recargas: 'Validación de Recargas IA & Manuales',
+    retiros: 'Retiros Bancarios & Tesorería Custodiada',
+    promociones: 'Promociones Dinámicas & Guardrail de Margen',
+    notificaciones: 'Notificaciones Push Zonificadas',
+  };
+
+  const navSections: Array<{
+    title: string;
+    items: Array<{ id: AdminFletesTab; label: string; icon: React.ReactNode; badge?: number }>;
+  }> = [
+    {
+      title: 'Operación en Vivo',
+      items: [
+        { id: 'mapa', label: 'Radar Satelital', icon: <MapPin className="w-4 h-4" /> },
+        { id: 'dashboard', label: 'Resumen KPI', icon: <FileText className="w-4 h-4" /> },
+        { id: 'despacho', label: 'Despacho & Backhaul', icon: <Truck className="w-4 h-4" /> },
+      ],
+    },
+    {
+      title: 'Flota & Verticales',
+      items: [
+        { id: 'vehiculos', label: 'Conductores & KYC', icon: <Truck className="w-4 h-4" /> },
+        { id: 'renta', label: 'Renta (Turo) & Escrow', icon: <Car className="w-4 h-4" /> },
+        { id: 'planes', label: 'Planes & Tarifas', icon: <ShieldCheck className="w-4 h-4" /> },
+      ],
+    },
+    {
+      title: 'Seguridad & IA',
+      items: [
+        { id: 'sos', label: 'Centro SOS & UAFE', icon: <ShieldAlert className="w-4 h-4" /> },
+        { id: 'crm_ia', label: 'Copiloto IA & CRM', icon: <Bot className="w-4 h-4" /> },
+      ],
+    },
+    {
+      title: 'Finanzas & Growth',
+      items: [
+        {
+          id: 'recargas',
+          label: 'Recargas IA',
+          icon: <Wallet className="w-4 h-4" />,
+          badge: autonomousRecharges.length + pendingRechargesCount,
+        },
+        { id: 'retiros', label: 'Retiros & Tesorería', icon: <Receipt className="w-4 h-4" /> },
+        { id: 'promociones', label: 'Promociones', icon: <Gift className="w-4 h-4" /> },
+        { id: 'notificaciones', label: 'Notificaciones', icon: <Bell className="w-4 h-4" /> },
+      ],
+    },
+  ];
+
   return (
-    <div className="space-y-6 pb-24 md:pb-8 max-w-7xl mx-auto relative font-sans text-zinc-900 dark:text-zinc-100">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
-        <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 text-xs font-bold mb-2">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Command Center · GoBee
+    <div className="flex h-screen w-full overflow-hidden bg-zinc-50 dark:bg-zinc-950 font-sans text-zinc-900 dark:text-zinc-100">
+      {/* Mobile Sidebar Overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* EXCLUSIVE GOBEE SIDEBAR (Obsidian & Honey Gold) */}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 shrink-0 bg-[#09090B] text-white flex flex-col border-r border-zinc-800 transition-transform duration-200 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        <div className="h-16 px-4 flex items-center justify-between border-b border-zinc-800/80">
+          <div className="flex items-center gap-3">
+            <GobeeHexLogo size="sm" />
+            <div>
+              <p className="font-display font-black text-base tracking-tight leading-none text-white">
+                GoBee <span className="text-[#FDBE3B]">Admin</span>
+              </p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mt-1">
+                Command Center
+              </p>
+            </div>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-zinc-900 dark:text-zinc-50">
-            Administración: Sara-Viajes (GoBee)
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Gestión integral de socios conductores, tesorería custodiada, promociones dinámicas y notificaciones zonificadas.
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
           <button
             type="button"
-            onClick={handleDownloadExcel}
-            className="min-h-[44px] bg-zinc-900 dark:bg-zinc-800 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center hover:bg-zinc-800 dark:hover:bg-zinc-700 cursor-pointer transition-colors"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-2 text-zinc-400 hover:text-white cursor-pointer"
           >
-            <Download className="w-4 h-4 mr-2" /> Excel
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadPDF}
-            className="min-h-[44px] bg-red-600 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center hover:bg-red-700 cursor-pointer transition-colors"
-          >
-            <Download className="w-4 h-4 mr-2" /> PDF
-          </button>
-        </div>
-      </header>
-
-      {/* COMMAND BAR DESKTOP (4 Dominios) + SUB-PILLS CONTEXTUALES */}
-      <div className="sticky top-0 z-30 space-y-2.5 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur py-2">
-        <div className="hidden md:grid grid-cols-4 gap-2 p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm">
-          <button
-            type="button"
-            onClick={() => setActiveTab('dashboard')}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeDomain === 'operacion'
-                ? 'bg-amber-500 text-zinc-950 shadow-sm'
-                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <FileText className="w-4 h-4" /> Operación en Vivo
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('vehiculos')}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeDomain === 'flota'
-                ? 'bg-amber-500 text-zinc-950 shadow-sm'
-                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Truck className="w-4 h-4" /> Flota & Planes
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('sos')}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeDomain === 'seguridad'
-                ? 'bg-amber-500 text-zinc-950 shadow-sm'
-                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" /> Seguridad & IA
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('recargas')}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeDomain === 'tesoreria'
-                ? 'bg-amber-500 text-zinc-950 shadow-sm'
-                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Wallet className="w-4 h-4" /> Finanzas & Growth
-            {(autonomousRecharges.length > 0 || pendingRechargesCount > 0) && (
-              <span className="font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-full bg-zinc-900/10 dark:bg-white/10">
-                {autonomousRecharges.length + pendingRechargesCount}
-              </span>
-            )}
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Sub-pills contextuales (Web y Mobile) */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {activeDomain === 'operacion' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('dashboard')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'dashboard'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <FileText className="w-4 h-4" /> Resumen KPI
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('mapa')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'mapa'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <MapPin className="w-4 h-4" /> Radar en Vivo
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('despacho')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'despacho'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Truck className="w-4 h-4" /> Despacho & Backhaul
-              </button>
-            </>
-          )}
-          {activeDomain === 'flota' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('vehiculos')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'vehiculos'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Truck className="w-4 h-4" /> Vehículos y Documentos
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('renta')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'renta'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" /> Renta (Turo) & Escrow
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('planes')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'planes'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" /> Planes y Tarifas
-              </button>
-            </>
-          )}
-          {activeDomain === 'seguridad' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('sos')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'sos'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" /> Centro SOS & UAFE
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('crm_ia')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'crm_ia'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Bot className="w-4 h-4" /> Copiloto IA, CRM & Flags
-              </button>
-            </>
-          )}
-          {activeDomain === 'tesoreria' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('recargas')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'recargas'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Wallet className="w-4 h-4" /> Validación de Recargas
-                {autonomousRecharges.length > 0 && (
-                  <span className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full">
-                    {autonomousRecharges.length} IA
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('retiros')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'retiros'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Receipt className="w-4 h-4" /> Retiros & Tesorería
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('promociones')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'promociones'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Gift className="w-4 h-4" /> Promociones
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('notificaciones')}
-                className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap border transition-colors cursor-pointer ${
-                  activeTab === 'notificaciones'
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <Bell className="w-4 h-4" /> Notificaciones
-              </button>
-            </>
-          )}
+        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+          {navSections.map((section) => (
+            <div key={section.title} className="space-y-1">
+              <p className="px-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">
+                {section.title}
+              </p>
+              {section.items.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#FDBE3B] text-[#09090B] shadow-sm'
+                        : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      {item.icon}
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span
+                        className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full ${
+                          isActive ? 'bg-black/15 text-[#09090B]' : 'bg-emerald-500/20 text-emerald-400'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
-      </div>
+
+        <div className="p-3 border-t border-zinc-800/80 space-y-1">
+          <Link
+            href="/gobee"
+            target="_blank"
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900 flex items-center gap-2 transition-colors"
+          >
+            <MapPin className="w-4 h-4 text-[#FDBE3B]" /> Ver Portal Público GoBee
+          </Link>
+          <Link
+            href="/admin"
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900 flex items-center gap-2 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" /> Volver a Grupo SARA
+          </Link>
+        </div>
+      </aside>
+
+      {/* MAIN WORKSPACE */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* COMPACT 64px TOPBAR */}
+        <header className="h-16 shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-4 lg:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 cursor-pointer"
+              aria-label="Abrir menú GoBee"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-base sm:text-lg font-display font-bold truncate text-zinc-900 dark:text-zinc-50">
+                  {TAB_TITLES[activeTab]}
+                </h1>
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  En Vivo
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={handleDownloadExcel}
+              className="min-h-[40px] bg-zinc-900 dark:bg-zinc-800 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPDF}
+              className="min-h-[40px] bg-red-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 hover:bg-red-700 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">PDF</span>
+            </button>
+          </div>
+        </header>
+
+        {/* SCROLLABLE CONTENT AREA (Wide for Map & Tables) */}
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6 pb-24 lg:pb-6">
+          <div className={activeTab === 'mapa' ? 'w-full space-y-4' : 'max-w-7xl mx-auto space-y-6'}>
 
       {/* MOBILE BOTTOM NAV FIXED */}
       <nav
         aria-label="Navegación móvil GoBee Admin"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white/95 dark:bg-zinc-900/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-4 px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white/95 dark:bg-zinc-900/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-4 px-1"
       >
         <button
           type="button"
-          onClick={() => setActiveTab('dashboard')}
+          onClick={() => setActiveTab('mapa')}
           className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] text-[11px] font-bold cursor-pointer ${
             activeDomain === 'operacion' ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'
           }`}
         >
-          <FileText className="w-5 h-5" />
-          <span>Operación</span>
+          <MapPin className="w-5 h-5" />
+          <span>Radar</span>
         </button>
         <button
           type="button"
@@ -1529,6 +1497,9 @@ export default function AdminFletes() {
           <p className="font-bold">{toastMessage}</p>
         </div>
       )}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

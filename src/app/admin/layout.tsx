@@ -242,7 +242,7 @@ export default function AdminLayout({
 
   return (
     <>
-      {pathname === '/admin/login' ? (
+      {pathname === '/admin/login' || pathname?.startsWith('/admin/fletes') ? (
         children
       ) : (
         <div className="flex h-screen bg-slate-100 overflow-hidden print:h-auto print:block print:bg-white">

@@ -10,10 +10,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import {
-  getGobeeDashboardMetricsAction,
-  type GobeeDashboardMetrics,
-} from '@/app/actions/gobeeAdminOperationsActions';
+import type { GobeeDashboardMetrics } from '@/app/actions/gobeeAdminOperationsActions';
 
 export default function AnalyticsDashboard() {
   const [metrics, setMetrics] = useState<GobeeDashboardMetrics | null>(null);
@@ -24,8 +21,9 @@ export default function AnalyticsDashboard() {
     setLoading(true);
     setError(null);
     try {
-      const res = await getGobeeDashboardMetricsAction();
-      if (res.success && res.metrics) {
+      const response = await fetch('/api/admin/gobee/metrics', { cache: 'no-store' });
+      const res = await response.json();
+      if (response.ok && res.success && res.metrics) {
         setMetrics(res.metrics);
       } else {
         setError(res.error || 'No se pudieron cargar las métricas reales.');
