@@ -302,22 +302,46 @@ export async function listSecuritySosAndUafeAction(): Promise<{
     await requireMasterAdmin();
     const admin = createAdminClient();
 
-    const [sosRes, ledgerRes, auditRes] = await Promise.all([
+    const [sosRes, rideSosRes, legacySosRes, ledgerRes, auditRes] = await Promise.all([
       admin.from('fletes_alertas_sos').select('*').order('created_at', { ascending: false }).limit(50),
+      admin.from('sos_alerts').select('*').order('created_at', { ascending: false }).limit(50),
+      admin.from('fletes_sos_alerts').select('*').order('created_at', { ascending: false }).limit(50),
       admin.from('parametros_globales').select('indirectos_default').eq('id', 1).maybeSingle(),
       admin.from('gobee_security_audit_log').select('id, actor_email, action_type, target_id, created_at').order('created_at', { ascending: false }).limit(30),
     ]);
 
-    const sosAlerts: AdminSosAlert[] = (sosRes.data || []).map((s: Record<string, unknown>) => ({
-      id: String(s.id),
-      user_id: s.user_id ? String(s.user_id) : null,
-      role: String(s.role || 'pasajero'),
-      lat: typeof s.lat === 'number' ? s.lat : null,
-      lng: typeof s.lng === 'number' ? s.lng : null,
-      status: String(s.status || 'activa'),
-      reason: s.reason ? String(s.reason) : null,
-      created_at: String(s.created_at || ''),
-    }));
+    const sosAlerts: AdminSosAlert[] = [
+      ...(rideSosRes.data || []).map((s: Record<string, unknown>) => ({
+        id: String(s.id),
+        user_id: s.reporter_user_id ? String(s.reporter_user_id) : null,
+        role: String(s.triggered_by || 'PASSENGER').toLowerCase() === 'driver' ? 'conductor' : 'pasajero',
+        lat: null,
+        lng: null,
+        status: String(s.status || 'ACTIVE').toUpperCase() === 'RESOLVED' ? 'resuelta' : 'activa',
+        reason: s.is_silent ? 'SOS Silencioso (En Viaje)' : 'SOS En Viaje',
+        created_at: String(s.created_at || ''),
+      })),
+      ...(legacySosRes.data || []).map((s: Record<string, unknown>) => ({
+        id: String(s.id),
+        user_id: s.user_id ? String(s.user_id) : null,
+        role: String(s.role || 'customer').toLowerCase() === 'driver' ? 'conductor' : 'pasajero',
+        lat: typeof s.lat === 'number' ? s.lat : null,
+        lng: typeof s.lng === 'number' ? s.lng : null,
+        status: String(s.status || 'OPEN').toUpperCase() === 'RESOLVED' ? 'resuelta' : 'activa',
+        reason: s.alert_type ? String(s.alert_type) : 'manual_sos',
+        created_at: String(s.created_at || ''),
+      })),
+      ...(sosRes.data || []).map((s: Record<string, unknown>) => ({
+        id: String(s.id),
+        user_id: s.user_id ? String(s.user_id) : null,
+        role: String(s.role || 'pasajero'),
+        lat: typeof s.lat === 'number' ? s.lat : null,
+        lng: typeof s.lng === 'number' ? s.lng : null,
+        status: String(s.status || 'activa'),
+        reason: s.reason ? String(s.reason) : null,
+        created_at: String(s.created_at || ''),
+      })),
+    ].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
 
     // UAFE RESU ($10,000 USD monthly accumulation check)
     const volumeBySubject = new Map<string, { total: number; count: number }>();

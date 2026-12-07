@@ -4,6 +4,34 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
+function parseCoordsFromRow(row: Record<string, unknown>): { lat: number | null; lng: number | null } {
+  if (typeof row.lat === 'number' && typeof row.lng === 'number') {
+    return { lat: row.lat, lng: row.lng };
+  }
+  const geo = row.trigger_location ?? row.location;
+  if (geo && typeof geo === 'object' && 'coordinates' in geo) {
+    const coords = (geo as { coordinates?: unknown }).coordinates;
+    if (Array.isArray(coords) && coords.length >= 2) {
+      return { lat: Number(coords[1]), lng: Number(coords[0]) };
+    }
+  }
+  if (typeof geo === 'string') {
+    const match = geo.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/i);
+    if (match) {
+      return { lat: Number(match[2]), lng: Number(match[1]) };
+    }
+  }
+  return { lat: null, lng: null };
+}
+
+function normalizeSosStatus(raw: unknown): 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta' {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'RESOLVED' || s === 'RESUELTA' || s === 'CLOSED') return 'resuelta';
+  if (s === 'ECU911_NOTIFICADO' || s === 'ECU911_NOTIFIED') return 'ecu911_notificado';
+  if (s === 'EN_ATENCION' || s === 'IN_PROGRESS' || s === 'ACKNOWLEDGED') return 'en_atencion';
+  return 'activa';
+}
+
 export async function GET(req: NextRequest) {
   try {
     await requireMasterAdmin(req);
@@ -11,20 +39,74 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const alertId = searchParams.get('alertId')?.trim() || '';
 
-    const { data: alerts, error } = await admin
-      .from('fletes_alertas_sos')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(30);
+    const [rideSosRes, legacySosRes, altSosRes] = await Promise.all([
+      admin.from('sos_alerts').select('*').order('created_at', { ascending: false }).limit(30),
+      admin.from('fletes_sos_alerts').select('*').order('created_at', { ascending: false }).limit(30),
+      admin.from('fletes_alertas_sos').select('*').order('created_at', { ascending: false }).limit(30),
+    ]);
 
-    if (error) {
-      return NextResponse.json({ success: false, alerts: [], evidence: [], error: error.message }, { status: 500 });
+    const normalizedAlerts: Array<{
+      id: string;
+      sourceTable: 'sos_alerts' | 'fletes_sos_alerts' | 'fletes_alertas_sos';
+      user_id: string | null;
+      role: string;
+      lat: number | null;
+      lng: number | null;
+      status: 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta';
+      reason: string | null;
+      created_at: string;
+    }> = [];
+
+    for (const r of rideSosRes.data || []) {
+      const coords = parseCoordsFromRow(r as Record<string, unknown>);
+      normalizedAlerts.push({
+        id: String(r.id),
+        sourceTable: 'sos_alerts',
+        user_id: r.reporter_user_id ? String(r.reporter_user_id) : null,
+        role: String(r.triggered_by || 'PASSENGER').toLowerCase() === 'driver' ? 'conductor' : 'pasajero',
+        lat: coords.lat,
+        lng: coords.lng,
+        status: normalizeSosStatus(r.status),
+        reason: r.is_silent ? 'SOS Silencioso (En Viaje)' : 'SOS En Viaje',
+        created_at: String(r.created_at || ''),
+      });
     }
 
-    const activeAlerts = (alerts || []).filter((a: Record<string, unknown>) =>
-      ['activa', 'en_atencion', 'ecu911_notificado'].includes(String(a.status || 'activa').toLowerCase())
+    for (const r of legacySosRes.data || []) {
+      const coords = parseCoordsFromRow(r as Record<string, unknown>);
+      normalizedAlerts.push({
+        id: String(r.id),
+        sourceTable: 'fletes_sos_alerts',
+        user_id: r.user_id ? String(r.user_id) : null,
+        role: String(r.role || 'customer').toLowerCase() === 'driver' ? 'conductor' : 'pasajero',
+        lat: coords.lat,
+        lng: coords.lng,
+        status: normalizeSosStatus(r.status),
+        reason: String(r.alert_type || 'manual_sos'),
+        created_at: String(r.created_at || ''),
+      });
+    }
+
+    for (const r of altSosRes.data || []) {
+      const coords = parseCoordsFromRow(r as Record<string, unknown>);
+      normalizedAlerts.push({
+        id: String(r.id),
+        sourceTable: 'fletes_alertas_sos',
+        user_id: r.user_id ? String(r.user_id) : null,
+        role: String(r.role || 'pasajero'),
+        lat: coords.lat,
+        lng: coords.lng,
+        status: normalizeSosStatus(r.status),
+        reason: r.reason ? String(r.reason) : 'Alerta SOS',
+        created_at: String(r.created_at || ''),
+      });
+    }
+
+    normalizedAlerts.sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
     );
 
+    const activeAlerts = normalizedAlerts.filter((a) => a.status !== 'resuelta');
     const targetAlertId = alertId || (activeAlerts[0]?.id ? String(activeAlerts[0].id) : '');
     const evidence: Array<{
       name: string;
@@ -74,7 +156,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      alerts: alerts || [],
+      alerts: normalizedAlerts,
       activeCount: activeAlerts.length,
       targetAlertId,
       evidence,
@@ -93,22 +175,31 @@ export async function PATCH(req: NextRequest) {
     const alertId = String(body?.alertId || '').trim();
     const status = String(body?.status || '').trim();
     const notes = String(body?.notes || '').trim();
+    const sourceTable = body?.sourceTable as
+      | 'sos_alerts'
+      | 'fletes_sos_alerts'
+      | 'fletes_alertas_sos'
+      | undefined;
 
     if (!alertId || !['en_atencion', 'ecu911_notificado', 'resuelta'].includes(status)) {
       return NextResponse.json({ success: false, error: 'Parámetros SOS inválidos' }, { status: 400 });
     }
 
     const admin = createAdminClient();
-    const { error } = await admin
-      .from('fletes_alertas_sos')
-      .update({
-        status,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', alertId);
+    const dbStatusUpper =
+      status === 'resuelta' ? 'RESOLVED' : status === 'ecu911_notificado' ? 'ECU911_NOTIFIED' : 'IN_PROGRESS';
 
-    if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const tablesToTry: Array<'sos_alerts' | 'fletes_sos_alerts' | 'fletes_alertas_sos'> = sourceTable
+      ? [sourceTable]
+      : ['sos_alerts', 'fletes_sos_alerts', 'fletes_alertas_sos'];
+
+    for (const tbl of tablesToTry) {
+      const nextVal = tbl === 'fletes_alertas_sos' ? status : dbStatusUpper;
+      await admin
+        .from(tbl)
+        .update({ status: nextVal, updated_at: new Date().toISOString() })
+        .eq('id', alertId)
+        .then(() => {}, () => {});
     }
 
     await admin
@@ -118,7 +209,7 @@ export async function PATCH(req: NextRequest) {
         actor_email: auth.user.email || null,
         actor_role: auth.role,
         action_type: 'SOS_PROTOCOL_UPDATE',
-        target_table: 'fletes_alertas_sos',
+        target_table: sourceTable || 'sos_alerts',
         target_id: alertId,
         after_state: { status, notes },
       })

@@ -441,7 +441,7 @@ const CANTON_CENTERS: Record<string, { lat: number; lng: number }> = {
 const GEO_CACHE: Record<string, { lat: number; lng: number; zoom: number }> = {};
 
 export default function GlobalMap() {
-  const [drivers, setDrivers] = useState<DriverMapItem[]>(INITIAL_DRIVERS);
+  const [drivers, setDrivers] = useState<DriverMapItem[]>([]);
   const [activeTrips, setActiveTrips] = useState<MapActiveTrip[]>([]);
   const [selectedDriver, setSelectedDriver] = useState<DriverMapItem | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number; ts?: number } | null>(null);
@@ -644,17 +644,37 @@ export default function GlobalMap() {
         .channel('admin-gobee-sos-radar')
         .on(
           'postgres_changes',
+          { event: '*', schema: 'public', table: 'sos_alerts' },
+          () => {
+            void fetchSosState(selectedSosId || undefined);
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'fletes_sos_alerts' },
+          () => {
+            void fetchSosState(selectedSosId || undefined);
+          }
+        )
+        .on(
+          'postgres_changes',
           { event: '*', schema: 'public', table: 'fletes_alertas_sos' },
           () => {
             void fetchSosState(selectedSosId || undefined);
           }
         )
+        .subscribe();
+
+      const broadcastCh = supabase
+        .channel('sos-emergency-channel')
         .on('broadcast', { event: 'sos_alert' }, () => {
           void fetchSosState(selectedSosId || undefined);
         })
         .subscribe();
+
       channelCleanup = () => {
         void supabase.removeChannel(ch);
+        void supabase.removeChannel(broadcastCh);
       };
     } catch {
       // Realtime optional fallback to 8s polling
@@ -780,7 +800,7 @@ export default function GlobalMap() {
         if (!res.ok) return;
         const json = await res.json();
         if (active && json?.success) {
-          if (Array.isArray(json.drivers) && json.drivers.length > 0) {
+          if (Array.isArray(json.drivers)) {
             setDrivers(json.drivers);
           }
           if (Array.isArray(json.activeTrips)) {
