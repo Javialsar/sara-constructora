@@ -468,7 +468,7 @@ export default function GlobalMap() {
     const cleanProv = provincia !== 'Todas' ? provincia.trim() : '';
 
     if (!cleanSector && !cleanCanton && !cleanProv) {
-      setFocusTarget(null);
+      setFocusTarget({ lat: -1.8312, lng: -78.1834, zoom: 7, ts: Date.now() });
       return;
     }
 

@@ -168,7 +168,6 @@ export default function MapLeaflet({
         })}
         {selectedDriver && <PanToDriver driver={selectedDriver} />}
         <FlyToFocusTarget focusTarget={focusTarget} />
-        {!selectedDriver && drivers.length > 0 && <SetBounds drivers={drivers} hasFocusTarget={Boolean(focusTarget)} />}
       </MapContainer>
     </div>
   );
