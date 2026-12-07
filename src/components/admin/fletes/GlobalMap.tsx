@@ -21,7 +21,7 @@ import {
 import dynamic from 'next/dynamic';
 import { SaraFletesRealtimeService } from '@/lib/services/saraFletesRealtimeService';
 import { createClient } from '@/lib/supabase/client';
-import type { MapSosMarker } from './MapLeaflet';
+import type { MapActiveTrip, MapSosMarker } from './MapLeaflet';
 
 interface SosAlertRecord {
   id: string;
@@ -442,6 +442,7 @@ const GEO_CACHE: Record<string, { lat: number; lng: number; zoom: number }> = {}
 
 export default function GlobalMap() {
   const [drivers, setDrivers] = useState<DriverMapItem[]>(INITIAL_DRIVERS);
+  const [activeTrips, setActiveTrips] = useState<MapActiveTrip[]>([]);
   const [selectedDriver, setSelectedDriver] = useState<DriverMapItem | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom: number; ts?: number } | null>(null);
   const [sosAlerts, setSosAlerts] = useState<SosAlertRecord[]>([]);
@@ -739,9 +740,19 @@ export default function GlobalMap() {
         if (!d.canton.toLowerCase().includes(cleanCanton)) return false;
       }
 
-      // 5. Filtro por Ciudad / Parroquia
-      if (ciudad && !d.ciudad.toLowerCase().includes(ciudad.toLowerCase()) && !d.canton.toLowerCase().includes(ciudad.toLowerCase())) {
-        return false;
+      // 5. Filtro por Ciudad / Parroquia / Sector
+      if (ciudad) {
+        const q = ciudad.toLowerCase();
+        const extraSector = String((d as unknown as { sector?: string }).sector || '').toLowerCase();
+        if (
+          !d.ciudad.toLowerCase().includes(q) &&
+          !d.canton.toLowerCase().includes(q) &&
+          !extraSector.includes(q) &&
+          !d.origen.toLowerCase().includes(q) &&
+          !d.destino.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
       }
 
       // 6. Filtro por Tipo de Vehículo
@@ -768,18 +779,52 @@ export default function GlobalMap() {
         const res = await fetch('/api/admin/gobee/map', { cache: 'no-store' });
         if (!res.ok) return;
         const json = await res.json();
-        if (active && json?.success && Array.isArray(json.drivers) && json.drivers.length > 0) {
-          setDrivers(json.drivers);
+        if (active && json?.success) {
+          if (Array.isArray(json.drivers) && json.drivers.length > 0) {
+            setDrivers(json.drivers);
+          }
+          if (Array.isArray(json.activeTrips)) {
+            setActiveTrips(json.activeTrips);
+          }
         }
       } catch {
         // Keep current drivers on transient network errors
       }
     };
     fetchLiveMap();
-    const interval = setInterval(fetchLiveMap, 15000);
+    const interval = setInterval(fetchLiveMap, 5000);
+
+    let channelCleanup: (() => void) | undefined;
+    try {
+      const supabase = createClient();
+      const ch = supabase
+        .channel('admin-gobee-live-map-sync')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'fletes_solicitudes' },
+          () => {
+            void fetchLiveMap();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'gobee_driver_presence' },
+          () => {
+            void fetchLiveMap();
+          }
+        )
+        .subscribe();
+      channelCleanup = () => {
+        void supabase.removeChannel(ch);
+      };
+    } catch {
+      // Realtime optional fallback to 5s polling
+    }
+
     return () => {
       active = false;
       clearInterval(interval);
+      channelCleanup?.();
     };
   }, []);
 
@@ -971,6 +1016,7 @@ export default function GlobalMap() {
             selectedDriver={selectedDriver}
             focusTarget={focusTarget}
             sosMarkers={sosMapMarkers}
+            activeTrips={activeTrips}
             onSelectSos={(sosId) => {
               setSelectedSosId(sosId);
               void fetchSosState(sosId);

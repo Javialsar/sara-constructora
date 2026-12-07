@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Tooltip, ZoomControl, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Tooltip, Polyline, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { User, Truck, MapPin, Hash, Star } from 'lucide-react';
@@ -104,17 +104,31 @@ export interface MapSosMarker {
   created_at?: string;
 }
 
+export interface MapActiveTrip {
+  id: string;
+  status: string;
+  origen: string;
+  destino: string;
+  origenLat: number | null;
+  origenLng: number | null;
+  destinoLat: number | null;
+  destinoLng: number | null;
+  tarifa: number;
+}
+
 export default function MapLeaflet({ 
   drivers, 
   selectedDriver,
   focusTarget,
   sosMarkers = [],
+  activeTrips = [],
   onSelectSos,
 }: { 
   drivers: any[];
   selectedDriver?: any;
   focusTarget?: { lat: number; lng: number; zoom: number; ts?: number } | null;
   sosMarkers?: MapSosMarker[];
+  activeTrips?: MapActiveTrip[];
   onSelectSos?: (sosId: string) => void;
 }) {
   // Centro referencial del Ecuador
@@ -192,6 +206,31 @@ export default function MapLeaflet({
                 </div>
               </Popup>
             </Marker>
+          );
+        })}
+        {activeTrips.map((trip) => {
+          if (
+            typeof trip.origenLat !== 'number' ||
+            typeof trip.origenLng !== 'number' ||
+            typeof trip.destinoLat !== 'number' ||
+            typeof trip.destinoLng !== 'number'
+          ) {
+            return null;
+          }
+          return (
+            <Polyline
+              key={`trip-line-${trip.id}`}
+              positions={[
+                [trip.origenLat, trip.origenLng],
+                [trip.destinoLat, trip.destinoLng],
+              ]}
+              pathOptions={{
+                color: trip.status === 'en_curso' ? '#059669' : '#f59e0b',
+                weight: 4,
+                opacity: 0.85,
+                dashArray: '8 6',
+              }}
+            />
           );
         })}
         {sosMarkers.map((sos) => (
