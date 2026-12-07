@@ -2,6 +2,7 @@
 
 import { requireMasterAdmin } from '@/lib/auth/serverAuthGuard';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchGobeeAdminDirectoryData } from '@/lib/gobee/adminDirectoryService';
 
 export interface GobeeDailySeriesPoint {
   dateKey: string;
@@ -319,6 +320,24 @@ export async function verifyConductorDocumentAdminAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Error verificando documento',
+    };
+  }
+}
+
+export async function getGobeeDirectoryAdminAction(): Promise<{
+  success: boolean;
+  drivers?: Array<Record<string, unknown>>;
+  clients?: Array<Record<string, unknown>>;
+  error?: string;
+}> {
+  try {
+    await requireMasterAdmin();
+    const data = await fetchGobeeAdminDirectoryData();
+    return { success: true, ...data };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Error cargando directorio GoBee',
     };
   }
 }

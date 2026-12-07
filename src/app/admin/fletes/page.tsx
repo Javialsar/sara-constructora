@@ -56,6 +56,7 @@ import {
 } from '@/lib/fletes-data';
 import {
   deleteConductorAdminAction,
+  getGobeeDirectoryAdminAction,
   rechargeConductorWalletAdminAction,
   updateConductorStatusAdminAction,
   verifyConductorDocumentAdminAction,
@@ -161,28 +162,38 @@ export default function AdminFletes() {
   const loadGobeeDirectory = useCallback(async () => {
     setLoadingDirectory(true);
     try {
+      const actionRes = await getGobeeDirectoryAdminAction();
+      if (actionRes.success) {
+        if (Array.isArray(actionRes.drivers)) {
+          setDrivers(actionRes.drivers as unknown as Driver[]);
+        }
+        if (Array.isArray(actionRes.clients)) {
+          setClients(actionRes.clients as unknown as GobeeAdminClientItem[]);
+        }
+        return;
+      }
+
       const res = await fetch('/api/admin/gobee/directory', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.drivers)) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        if (Array.isArray(data.drivers)) {
           setDrivers(data.drivers as Driver[]);
         }
-        if (Array.isArray(data?.clients)) {
+        if (Array.isArray(data.clients)) {
           setClients(data.clients as GobeeAdminClientItem[]);
         }
         return;
       }
+      showToast(`⚠️ ${actionRes.error || data?.error || 'No se pudo cargar el directorio GoBee'}`);
     } catch {
-      // Fallback a getFletesConductores si la API falla
+      const legacyDrivers = await getFletesConductores();
+      if (legacyDrivers && legacyDrivers.length > 0) {
+        setDrivers(legacyDrivers as unknown as Driver[]);
+      }
     } finally {
       setLoadingDirectory(false);
     }
-
-    const legacyDrivers = await getFletesConductores();
-    if (legacyDrivers && legacyDrivers.length > 0) {
-      setDrivers(legacyDrivers as unknown as Driver[]);
-    }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void loadGobeeDirectory();
