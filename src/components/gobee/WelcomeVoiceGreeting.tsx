@@ -69,33 +69,42 @@ export function speakGobeeText(
     const synth = window.speechSynthesis;
     synth.cancel();
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'es-EC';
-    utterance.rate = 0.96;
-    utterance.pitch = 1.03;
-    utterance.volume = 1.0;
+    const speakNow = () => {
+      try {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'es-EC';
+        utterance.rate = 0.96;
+        utterance.pitch = 1.03;
+        utterance.volume = 1.0;
 
-    const bestVoice = selectBestSpanishVoice(synth.getVoices());
-    if (bestVoice) {
-      utterance.voice = bestVoice;
-    }
+        const bestVoice = selectBestSpanishVoice(synth.getVoices());
+        if (bestVoice) {
+          utterance.voice = bestVoice;
+        }
 
-    // Retener referencia global para evitar que Chrome haga GC del utterance a mitad de frase
-    activeGobeeUtterance = utterance;
+        // Retener referencia global para evitar que Chrome haga GC del utterance a mitad de frase
+        activeGobeeUtterance = utterance;
 
-    let finished = false;
-    const finishOnce = () => {
-      if (finished) return;
-      finished = true;
-      activeGobeeUtterance = null;
-      onEnd?.();
+        let finished = false;
+        const finishOnce = () => {
+          if (finished) return;
+          finished = true;
+          activeGobeeUtterance = null;
+          onEnd?.();
+        };
+
+        utterance.onend = finishOnce;
+        utterance.onerror = finishOnce;
+
+        synth.speak(utterance);
+        synth.resume();
+      } catch {
+        onEnd?.();
+      }
     };
 
-    utterance.onend = finishOnce;
-    utterance.onerror = finishOnce;
-
-    synth.speak(utterance);
-    synth.resume();
+    // Pequeño respiro tras synth.cancel() para evitar que Chrome descarte el utterance
+    setTimeout(speakNow, 60);
   } catch {
     onEnd?.();
   }
@@ -114,6 +123,14 @@ export function WelcomeVoiceGreeting({
     if (typeof window === 'undefined') return;
     const storageKey = `gobee_welcome_spoken_${role}`;
     if (sessionStorage.getItem(storageKey) === '1') return;
+
+    // Si acaba de registrarse o iniciar sesión (?welcome=1), intentar reproducir saludo inmediatamente
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('welcome') === '1' && !muted) {
+      sessionStorage.setItem(storageKey, '1');
+      speakGobeeText(GREETINGS[role], false);
+      return;
+    }
 
     const handleFirstInteraction = () => {
       if (sessionStorage.getItem(storageKey) === '1') return;

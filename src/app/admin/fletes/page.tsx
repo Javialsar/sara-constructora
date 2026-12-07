@@ -34,6 +34,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import ThemeToggle from '@/components/ThemeToggle';
 import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
 
@@ -162,17 +163,6 @@ export default function AdminFletes() {
   const loadGobeeDirectory = useCallback(async () => {
     setLoadingDirectory(true);
     try {
-      const actionRes = await getGobeeDirectoryAdminAction();
-      if (actionRes.success) {
-        if (Array.isArray(actionRes.drivers)) {
-          setDrivers(actionRes.drivers as unknown as Driver[]);
-        }
-        if (Array.isArray(actionRes.clients)) {
-          setClients(actionRes.clients as unknown as GobeeAdminClientItem[]);
-        }
-        return;
-      }
-
       const res = await fetch('/api/admin/gobee/directory', { cache: 'no-store' });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
@@ -184,7 +174,18 @@ export default function AdminFletes() {
         }
         return;
       }
-      showToast(`⚠️ ${actionRes.error || data?.error || 'No se pudo cargar el directorio GoBee'}`);
+
+      const actionRes = await getGobeeDirectoryAdminAction();
+      if (actionRes.success) {
+        if (Array.isArray(actionRes.drivers)) {
+          setDrivers(actionRes.drivers as unknown as Driver[]);
+        }
+        if (Array.isArray(actionRes.clients)) {
+          setClients(actionRes.clients as unknown as GobeeAdminClientItem[]);
+        }
+        return;
+      }
+      showToast(`⚠️ ${data?.error || actionRes.error || 'No se pudo cargar el directorio GoBee'}`);
     } catch {
       const legacyDrivers = await getFletesConductores();
       if (legacyDrivers && legacyDrivers.length > 0) {
@@ -198,6 +199,35 @@ export default function AdminFletes() {
   useEffect(() => {
     void loadGobeeDirectory();
     loadAutonomousRecharges();
+
+    let cleanup: (() => void) | undefined;
+    try {
+      const supabase = createClient();
+      const ch = supabase
+        .channel('admin-gobee-directory-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'fletes_conductores' }, () => {
+          void loadGobeeDirectory();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_profiles' }, () => {
+          void loadGobeeDirectory();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'gobee_driver_presence' }, () => {
+          void loadGobeeDirectory();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'fletes_solicitudes' }, () => {
+          void loadGobeeDirectory();
+        })
+        .subscribe();
+      cleanup = () => {
+        void supabase.removeChannel(ch);
+      };
+    } catch {
+      // Realtime optional
+    }
+
+    return () => {
+      cleanup?.();
+    };
   }, [loadGobeeDirectory, loadAutonomousRecharges]);
 
   useEffect(() => {
