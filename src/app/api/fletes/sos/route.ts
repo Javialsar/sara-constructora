@@ -30,60 +30,66 @@ export async function POST(req: NextRequest) {
         .eq('id', body.rideId)
         .maybeSingle();
 
-      if (!rideRow) {
-        return NextResponse.json({ success: false, error: 'Viaje no encontrado.' }, { status: 404 });
-      }
+      if (rideRow) {
+        if (rideRow.passenger_id !== user.id && rideRow.driver_id !== user.id) {
+          return NextResponse.json({ success: false, error: 'No autorizado para emitir SOS en este viaje.' }, { status: 403 });
+        }
 
-      if (rideRow.passenger_id !== user.id && rideRow.driver_id !== user.id) {
-        return NextResponse.json({ success: false, error: 'No autorizado para emitir SOS en este viaje.' }, { status: 403 });
-      }
+        const { data: sosAlert, error: sosErr } = await admin
+          .from('sos_alerts')
+          .insert({
+            ride_id: rideRow.id,
+            triggered_by: triggeredBy,
+            reporter_user_id: user.id,
+            trigger_location: pointWkt,
+            is_silent: isSilent,
+            status: 'ACTIVE',
+          })
+          .select()
+          .single();
 
-      const { data: sosAlert, error: sosErr } = await admin
-        .from('sos_alerts')
-        .insert({
-          ride_id: rideRow.id,
-          triggered_by: triggeredBy,
-          reporter_user_id: user.id,
-          trigger_location: pointWkt,
-          is_silent: isSilent,
-          status: 'ACTIVE',
-        })
-        .select()
-        .single();
+        if (sosErr) {
+          return NextResponse.json({ success: false, error: sosErr.message }, { status: 500 });
+        }
 
-      if (sosErr) {
-        return NextResponse.json({ success: false, error: sosErr.message }, { status: 500 });
-      }
+        await admin
+          .from('rides')
+          .update({ status: 'ALERT_ACTIVE' })
+          .eq('id', rideRow.id);
 
-      await admin
-        .from('rides')
-        .update({ status: 'ALERT_ACTIVE' })
-        .eq('id', rideRow.id);
+        let nearbyDrivers: unknown[] = [];
+        if (triggeredBy === 'DRIVER') {
+          const { data: supportDrivers } = await admin.rpc('find_nearby_drivers_for_sos', {
+            p_location: pointWkt,
+            p_radius_meters: 2000,
+            p_limit: 3,
+          });
+          nearbyDrivers = Array.isArray(supportDrivers) ? supportDrivers : [];
+        }
 
-      let nearbyDrivers: unknown[] = [];
-      if (triggeredBy === 'DRIVER') {
-        const { data: supportDrivers } = await admin.rpc('find_nearby_drivers_for_sos', {
-          p_location: pointWkt,
-          p_radius_meters: 2000,
-          p_limit: 3,
+        return NextResponse.json({
+          success: true,
+          alert: sosAlert,
+          trackingToken: rideRow.tracking_token,
+          nearbyDrivers,
+          emergencyPhone: '911',
         });
-        nearbyDrivers = Array.isArray(supportDrivers) ? supportDrivers : [];
       }
-
-      return NextResponse.json({
-        success: true,
-        alert: sosAlert,
-        trackingToken: rideRow.tracking_token,
-        nearbyDrivers,
-        emergencyPhone: '911',
-      });
+      // Si el viaje está en fletes_solicitudes (no en rides), continuar hacia fletes_sos_alerts sin devolver 404
     }
 
-    // Fallback para órdenes legacy fletes_orders
+    // Persistencia para fletes_solicitudes / órdenes GoBee / emergencia directa
     const alertType = ['manual_sos', 'harsh_braking', 'route_deviation', 'prolonged_stop'].includes(body.alertType)
       ? body.alertType
       : 'manual_sos';
     const role = triggeredBy === 'DRIVER' ? 'driver' : 'customer';
+
+    const detailsPayload = {
+      ...(typeof body.details === 'object' && body.details ? body.details : {}),
+      ...(isRideSos ? { rideId: body.rideId } : {}),
+      isSilent,
+      userEmail: user.email || null,
+    };
 
     const { data, error } = await admin
       .from('fletes_sos_alerts')
@@ -95,7 +101,7 @@ export async function POST(req: NextRequest) {
         location: pointWkt,
         lat: body.lat,
         lng: body.lng,
-        details: typeof body.details === 'object' && body.details ? body.details : {},
+        details: detailsPayload,
         status: 'OPEN',
       })
       .select()

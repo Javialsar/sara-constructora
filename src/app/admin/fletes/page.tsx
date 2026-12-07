@@ -48,6 +48,7 @@ import AdminGobeeDispatchPanel from '@/components/admin/fletes/AdminGobeeDispatc
 import AdminGobeeRentaPanel from '@/components/admin/fletes/AdminGobeeRentaPanel';
 import AdminGobeeSecuritySosPanel from '@/components/admin/fletes/AdminGobeeSecuritySosPanel';
 import AdminGobeeCrmAndAiPanel from '@/components/admin/fletes/AdminGobeeCrmAndAiPanel';
+import AdminGobeeHistoryReportsPanel from '@/components/admin/fletes/AdminGobeeHistoryReportsPanel';
 import {
   AdminGobeeClientsPanel,
   type GobeeAdminClientItem,
@@ -105,6 +106,7 @@ type AdminFletesTab =
   | 'despacho'
   | 'vehiculos'
   | 'clientes'
+  | 'historial'
   | 'renta'
   | 'planes'
   | 'sos'
@@ -478,6 +480,7 @@ export default function AdminFletes() {
     despacho: 'Torre de Despacho Multi-Vertical & Backhaul',
     vehiculos: 'Conductores, Vehículos & KYC',
     clientes: 'Clientes GoBee, Zonas & Ranking Top VIP',
+    historial: 'Historial de Usuarios, Viajes & Reportes (Excel / PDF)',
     renta: 'Renta de Vehículos (Estilo Turo) & Escrow',
     planes: 'Planes, Comisiones & Prioridad de Despacho',
     sos: 'Centro SOS en Vivo, UAFE & Bitácora',
@@ -505,6 +508,7 @@ export default function AdminFletes() {
       items: [
         { id: 'vehiculos', label: 'Conductores & KYC', icon: <Truck className="w-4 h-4" /> },
         { id: 'clientes', label: 'Clientes & Top VIP', icon: <Users className="w-4 h-4" /> },
+        { id: 'historial', label: 'Historial & Reportes', icon: <FileText className="w-4 h-4" /> },
         { id: 'renta', label: 'Renta (Turo) & Escrow', icon: <Car className="w-4 h-4" /> },
         { id: 'planes', label: 'Planes & Tarifas', icon: <ShieldCheck className="w-4 h-4" /> },
       ],
@@ -732,6 +736,7 @@ export default function AdminFletes() {
       {activeTab === 'clientes' && (
         <AdminGobeeClientsPanel clients={clients} loading={loadingDirectory} />
       )}
+      {activeTab === 'historial' && <AdminGobeeHistoryReportsPanel onToast={showToast} />}
       {activeTab === 'renta' && <AdminGobeeRentaPanel onToast={showToast} />}
       {activeTab === 'planes' && <PlanManager onToast={showToast} />}
       {activeTab === 'sos' && <AdminGobeeSecuritySosPanel onToast={showToast} />}

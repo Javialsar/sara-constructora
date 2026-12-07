@@ -559,6 +559,21 @@ export function SaraSafetyCenterModal({
             </p>
             <a
               href="tel:911"
+              onClick={() => {
+                const lat = currentCoords?.[0] ?? -4.3275;
+                const lng = currentCoords?.[1] ?? -79.5553;
+                void fetch('/api/fletes/sos', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    rideId: tripId !== 'SARA-TRIP' ? tripId : undefined,
+                    triggeredBy: 'PASSENGER',
+                    lat,
+                    lng,
+                    details: { source: 'SaraSafetyCenterModal_911', driverName, plate },
+                  }),
+                }).catch(() => {});
+              }}
               className="w-full min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-2 transition-colors shadow-lg shadow-rose-600/30"
             >
               <PhoneCall className="w-4 h-4" />
