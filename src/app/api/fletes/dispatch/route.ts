@@ -275,31 +275,40 @@ export async function PATCH(req: NextRequest) {
           .eq('plate', plate)
           .maybeSingle();
 
+        let skipPresenceUpdate = false;
         if (prevPresence && typeof prevPresence.lat === 'number' && typeof prevPresence.lng === 'number' && prevPresence.updated_at) {
           const dtSec = Math.max(1, (Date.now() - new Date(prevPresence.updated_at).getTime()) / 1000);
           const distM = haversineMeters(prevPresence.lat, prevPresence.lng, body.driverLat, body.driverLng);
           const impliedKmh = (distM / dtSec) * 3.6;
           if (distM > 250 && impliedKmh > 180) {
-            return NextResponse.json(
-              { success: false, error: 'Telemetría GPS rechazada por salto físico imposible (anti-spoofing).' },
-              { status: 422 }
-            );
+            if (!body.status) {
+              return NextResponse.json(
+                { success: false, error: 'Telemetría GPS rechazada por salto físico imposible (anti-spoofing).' },
+                { status: 422 }
+              );
+            }
+            // Si viene una transición de estado (ej. aceptada/en_curso/completada), omitir solo la telemetría pero NO bloquear el estado del viaje
+            skipPresenceUpdate = true;
           }
         }
 
-        await admin.rpc('upsert_gobee_driver_presence', {
-          p_driver_id: auth.user.id,
-          p_driver_name: String(body.conductorNombre || auth.user.user_metadata?.full_name || 'Conductor Gobee'),
-          p_plate: plate,
-          p_category: String(body.category || 'gobee_go'),
-          p_is_online: true,
-          p_lat: body.driverLat,
-          p_lng: body.driverLng,
-          p_heading: typeof body.heading === 'number' ? body.heading : 0,
-          p_speed_kmh: typeof body.speedKmh === 'number' ? body.speedKmh : 0,
-          p_accuracy_m: typeof body.accuracyM === 'number' ? body.accuracyM : 15,
-          p_active_order_id: null,
-        });
+        if (!skipPresenceUpdate) {
+          await admin
+            .rpc('upsert_gobee_driver_presence', {
+              p_driver_id: auth.user.id,
+              p_driver_name: String(body.conductorNombre || auth.user.user_metadata?.full_name || 'Conductor Gobee'),
+              p_plate: plate,
+              p_category: String(body.category || 'gobee_go'),
+              p_is_online: true,
+              p_lat: body.driverLat,
+              p_lng: body.driverLng,
+              p_heading: typeof body.heading === 'number' ? body.heading : 0,
+              p_speed_kmh: typeof body.speedKmh === 'number' ? body.speedKmh : 0,
+              p_accuracy_m: typeof body.accuracyM === 'number' ? body.accuracyM : 15,
+              p_active_order_id: null,
+            })
+            .then(() => {}, () => {});
+        }
       }
 
       if (!body.status) {
@@ -342,17 +351,20 @@ export async function PATCH(req: NextRequest) {
     };
 
     let { data, error } = await runUpdate(updatePayload);
-    if (error && error.message?.includes('column')) {
-      const { conductor_avatar_url: _dropAvatar, conductor_id: _dropId, ...fallbackPayload } = updatePayload;
-      const retry = await runUpdate(
-        Object.keys(fallbackPayload).length > 1
-          ? fallbackPayload
-          : typeof body?.status === 'string'
-            ? { status: body.status }
-            : updatePayload
-      );
+    if (error && (error.message?.includes('column') || error.code === '42703')) {
+      const safeCore: Record<string, unknown> = {};
+      if (typeof updatePayload.status === 'string') safeCore.status = updatePayload.status;
+      if (typeof updatePayload.conductor_nombre === 'string') safeCore.conductor_nombre = updatePayload.conductor_nombre;
+      if (typeof updatePayload.conductor_placa === 'string') safeCore.conductor_placa = updatePayload.conductor_placa;
+      if (typeof updatePayload.tarifa_acordada === 'number') safeCore.tarifa_acordada = updatePayload.tarifa_acordada;
+      const retry = await runUpdate(Object.keys(safeCore).length > 0 ? safeCore : updatePayload);
       data = retry.data;
       error = retry.error;
+      if (error && (error.message?.includes('column') || error.code === '42703') && typeof body?.status === 'string') {
+        const minRetry = await runUpdate({ status: body.status });
+        data = minRetry.data;
+        error = minRetry.error;
+      }
     }
 
     if (error) {

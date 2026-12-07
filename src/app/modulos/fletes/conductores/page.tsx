@@ -513,12 +513,15 @@ export default function MiPerfilFletes() {
     planRef.current = plan;
   }, [plan]);
 
+  const tripAcceptedRef = useRef(false);
+
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastVoiceAlertAtRef = useRef<number>(0);
   const [alarmUnlocked, setAlarmUnlocked] = useState<boolean>(false);
   const dismissedRequestIdsRef = useRef<Set<string>>(new Set());
 
   const speakIncomingTripAlert = (destinoText?: string) => {
+    if (tripAcceptedRef.current) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (voiceMuted) return;
     const now = Date.now();
@@ -645,11 +648,16 @@ export default function MiPerfilFletes() {
 
   // Repetir alarma cada 3.5s mientras exista una solicitud entrante sin responder
   useEffect(() => {
+    tripAcceptedRef.current = tripAccepted;
     if (!incomingRequest || tripAccepted) {
       stopRadarVoice();
       return;
     }
     const interval = setInterval(() => {
+      if (tripAcceptedRef.current) {
+        stopRadarVoice();
+        return;
+      }
       playRadarAlertSound();
     }, 3500);
     return () => {
@@ -799,6 +807,7 @@ export default function MiPerfilFletes() {
         const delaySeconds = targetConfig?.dispatchDelaySeconds ?? (currentPlan === 'VIP' ? 0 : currentPlan === 'Estandar' ? 4 : 8);
 
         const deliverTripRequest = () => {
+          if (tripAcceptedRef.current) return;
           // Verificar si el flete no fue tomado por otro conductor en los segundos previos
           const currentAccepted = SaraFletesRealtimeService.getAcceptedDispatch();
           if (currentAccepted && currentAccepted.fleteId === evt.payload.id) {
@@ -860,7 +869,8 @@ export default function MiPerfilFletes() {
         });
       } else if (evt.type === 'CLIENTE_ACEPTO_CONDUCTOR') {
         // Reflejar la orden de inmediato en el entorno del conductor con ruta completa y direcciones reales
-        stopRadarVoice();
+        tripAcceptedRef.current = true;
+    stopRadarVoice();
     setTripAccepted(true);
         setTripState('heading_to_pickup');
         setAccessCode(evt.payload.codigoAcceso);
@@ -1255,6 +1265,7 @@ export default function MiPerfilFletes() {
     const driverName = currentUser?.user_metadata?.full_name || 'David Sarango Malacatus';
     const code = incomingRequest?.codigoAcceso || ('SARA-' + Math.floor(1000 + Math.random() * 9000));
 
+    tripAcceptedRef.current = true;
     stopRadarVoice();
     setTripAccepted(true);
     setTripState('heading_to_pickup');
