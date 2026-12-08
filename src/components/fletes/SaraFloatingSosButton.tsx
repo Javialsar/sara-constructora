@@ -17,6 +17,7 @@ import {
 import { SaraFletesRealtimeService, SOSAlertData } from '@/lib/services/saraFletesRealtimeService';
 import { dispatchSosAlertAction } from '@/app/actions/saraFletesWalletActions';
 import { getStoredTrustedContacts, TrustedContact } from './SaraSafetyCenterModal';
+import { createClient } from '@/lib/supabase/client';
 
 interface SaraFloatingSosButtonProps {
   plate?: string;
@@ -50,6 +51,8 @@ export function SaraFloatingSosButton({
   const sosStreamRef = useRef<MediaStream | null>(null);
   const sosRecorderRef = useRef<MediaRecorder | null>(null);
   const sosRecTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeServerAlertIdRef = useRef<string | null>(null);
+  const sosRealtimeChannelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
 
   const stopEmergencyAudio = useCallback(() => {
     if (sosRecTimerRef.current) {
@@ -114,19 +117,43 @@ export function SaraFloatingSosButton({
 
     startEmergencyAudio();
 
-    // Transmisión silenciosa de coordenadas GPS cada 3 segundos hacia /admin/fletes
+    // Canal Supabase Realtime en vivo hacia /admin/fletes (prioridad alta)
+    const supabase = createClient();
+    const sosChannel = supabase.channel('gobee:sos-live', {
+      config: { broadcast: { self: false } },
+    });
+    sosChannel.subscribe();
+    sosRealtimeChannelRef.current = sosChannel;
+
+    // Transmisión silenciosa de coordenadas GPS cada 3 segundos hacia /admin/fletes (BD + Realtime Broadcast)
     const gpsInterval = setInterval(() => {
       const sendPing = (lat: number, lng: number) => {
+        const alertId = activeServerAlertIdRef.current || activeAlertData?.id || null;
         fetch('/api/fletes/sos/telemetry', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            alert_id: alertId,
             ride_id: fleteId || null,
             lat,
             lng,
             recorded_at: new Date().toISOString(),
           }),
         }).catch(() => {});
+
+        void sosChannel.send({
+          type: 'broadcast',
+          event: 'sos_telemetry',
+          payload: {
+            id: alertId,
+            role: userType === 'conductor' ? 'conductor' : 'pasajero',
+            driverName,
+            plate,
+            lat,
+            lng,
+            recorded_at: new Date().toISOString(),
+          },
+        });
       };
 
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -143,9 +170,13 @@ export function SaraFloatingSosButton({
     return () => {
       cancelled = true;
       clearInterval(gpsInterval);
+      if (sosRealtimeChannelRef.current) {
+        void supabase.removeChannel(sosRealtimeChannelRef.current);
+        sosRealtimeChannelRef.current = null;
+      }
       stopEmergencyAudio();
     };
-  }, [sosActive, stopEmergencyAudio, fleteId, currentCoords]);
+  }, [sosActive, stopEmergencyAudio, fleteId, currentCoords, activeAlertData?.id, userType, driverName, plate]);
 
   // Escuchar eventos en tiempo real para sincronizar SOS
   useEffect(() => {
@@ -284,7 +315,34 @@ export function SaraFloatingSosButton({
       plate,
       lat: currentCoords[0],
       lng: currentCoords[1]
-    }).catch((err) => console.warn('[SOS DISPATCH WARN]:', err));
+    })
+      .then((res) => {
+        const persistedId = res?.alertaId || sosData.id;
+        activeServerAlertIdRef.current = persistedId;
+        // Broadcast de prioridad alta inmediato al mapa del administrador (/admin/fletes)
+        const supabase = createClient();
+        const ch = supabase.channel('gobee:sos-live');
+        ch.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            void ch.send({
+              type: 'broadcast',
+              event: 'sos_trigger',
+              payload: {
+                id: persistedId,
+                role: userType === 'conductor' ? 'conductor' : 'pasajero',
+                driverName,
+                plate,
+                lat: currentCoords[0],
+                lng: currentCoords[1],
+                reason: `${driverName}${plate ? ` · ${plate}` : ''} (${userType.toUpperCase()})`,
+                created_at: new Date().toISOString(),
+              },
+            });
+            setTimeout(() => void supabase.removeChannel(ch), 1500);
+          }
+        });
+      })
+      .catch((err) => console.warn('[SOS DISPATCH WARN]:', err));
   };
 
   const cancelSos = () => {

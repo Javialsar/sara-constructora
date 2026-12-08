@@ -101,6 +101,7 @@ export interface MapSosMarker {
   role: string;
   status: string;
   reason?: string | null;
+  trail?: [number, number][];
   created_at?: string;
 }
 
@@ -234,33 +235,54 @@ export default function MapLeaflet({
           );
         })}
         {sosMarkers.map((sos) => (
-          <Marker
-            key={`sos-${sos.id}`}
-            position={[sos.lat, sos.lng]}
-            icon={iconSosEmergency}
-            eventHandlers={{
-              click: () => onSelectSos?.(sos.id),
-            }}
-          >
-            <Tooltip permanent direction="top" offset={[0, -20]}>
-              <span className="font-black text-[11px] text-red-700">
-                🚨 SOS {sos.role.toUpperCase()}
-              </span>
-            </Tooltip>
-            <Popup minWidth={240}>
-              <div className="p-1 space-y-1.5">
-                <p className="font-black text-red-600 text-sm">
-                  🚨 ALERTA SOS ({sos.role.toUpperCase()})
-                </p>
-                <p className="text-xs text-slate-700">
-                  {sos.reason || 'Botón de pánico activado'}
-                </p>
-                <p className="text-[11px] font-mono text-slate-500">
-                  Estado: {sos.status.toUpperCase()}
-                </p>
-              </div>
-            </Popup>
-          </Marker>
+          <React.Fragment key={`sos-${sos.id}`}>
+            {Array.isArray(sos.trail) && sos.trail.length >= 2 && (
+              <Polyline
+                positions={sos.trail}
+                pathOptions={{
+                  color: '#dc2626',
+                  weight: 5,
+                  opacity: 0.92,
+                  dashArray: '10 6',
+                }}
+              />
+            )}
+            <Marker
+              position={[sos.lat, sos.lng]}
+              icon={iconSosEmergency}
+              zIndexOffset={1000}
+              eventHandlers={{
+                click: () => onSelectSos?.(sos.id),
+              }}
+            >
+              <Tooltip permanent direction="top" offset={[0, -20]}>
+                <span className="font-black text-[11px] text-red-700">
+                  🚨 SOS {sos.role.toUpperCase()} · EN VIVO
+                </span>
+              </Tooltip>
+              <Popup minWidth={250}>
+                <div className="p-1 space-y-1.5">
+                  <p className="font-black text-red-600 text-sm">
+                    🚨 ALERTA SOS ({sos.role.toUpperCase()})
+                  </p>
+                  <p className="text-xs text-slate-700">
+                    {sos.reason || 'Botón de pánico activado'}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-600">
+                    GPS: {sos.lat.toFixed(5)}, {sos.lng.toFixed(5)}
+                  </p>
+                  {Array.isArray(sos.trail) && sos.trail.length > 1 && (
+                    <p className="text-[11px] font-bold text-red-600">
+                      Recorrido en vivo: {sos.trail.length} puntos transmitidos
+                    </p>
+                  )}
+                  <p className="text-[11px] font-mono text-slate-500">
+                    Estado: {sos.status.toUpperCase()}
+                  </p>
+                </div>
+              </Popup>
+            </Marker>
+          </React.Fragment>
         ))}
         {selectedDriver && <PanToDriver driver={selectedDriver} />}
         <FlyToFocusTarget focusTarget={focusTarget} />

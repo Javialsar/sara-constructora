@@ -181,10 +181,23 @@ export default function AdminFletes() {
       )
       .subscribe();
 
+    const sosPriorityChannel = client
+      .channel('gobee:sos-live')
+      .on('broadcast', { event: 'sos_trigger' }, ({ payload }) => {
+        const p = (payload || {}) as Record<string, unknown>;
+        const roleLabel = String(p.role || 'pasajero').toUpperCase();
+        setActiveTab('mapa');
+        showToast(
+          `🚨 ALERTA SOS PRIORIDAD ALTA (${roleLabel}): Enfocando ubicación exacta y recorrido en vivo en el mapa.`
+        );
+      })
+      .subscribe();
+
     return () => {
       void client.removeChannel(channel);
+      void client.removeChannel(sosPriorityChannel);
     };
-  }, [loadAutonomousRecharges]);
+  }, [loadAutonomousRecharges, showToast]);
 
   const loadGobeeDirectory = useCallback(async () => {
     setLoadingDirectory(true);

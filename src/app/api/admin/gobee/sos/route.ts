@@ -5,8 +5,14 @@ import { createAdminClient } from '@/lib/supabase/admin';
 export const dynamic = 'force-dynamic';
 
 function parseCoordsFromRow(row: Record<string, unknown>): { lat: number | null; lng: number | null } {
-  if (typeof row.lat === 'number' && typeof row.lng === 'number') {
-    return { lat: row.lat, lng: row.lng };
+  const numLat = row.lat ?? row.latitud;
+  const numLng = row.lng ?? row.longitud;
+  if (numLat !== undefined && numLat !== null && numLng !== undefined && numLng !== null) {
+    const pLat = Number(numLat);
+    const pLng = Number(numLng);
+    if (Number.isFinite(pLat) && Number.isFinite(pLng) && (pLat !== 0 || pLng !== 0)) {
+      return { lat: pLat, lng: pLng };
+    }
   }
   const geo = row.trigger_location ?? row.location;
   if (geo && typeof geo === 'object' && 'coordinates' in geo) {
@@ -54,6 +60,7 @@ export async function GET(req: NextRequest) {
       lng: number | null;
       status: 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta';
       reason: string | null;
+      trail?: [number, number][];
       created_at: string;
     }> = [];
 
@@ -88,16 +95,32 @@ export async function GET(req: NextRequest) {
     }
 
     for (const r of altSosRes.data || []) {
-      const coords = parseCoordsFromRow(r as Record<string, unknown>);
+      const rowObj = r as Record<string, unknown>;
+      const coords = parseCoordsFromRow(rowObj);
+      const rawRole = String(rowObj.tipo_usuario || rowObj.role || 'pasajero').toLowerCase();
+      const normalizedRole = rawRole.includes('conduct') || rawRole === 'driver' ? 'conductor' : 'pasajero';
+      const detalles = (rowObj.detalles as Record<string, unknown>) || {};
+      const rawTrail = Array.isArray(detalles.trail)
+        ? (detalles.trail as unknown[])
+            .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])))
+            .map((pt) => [Number(pt[0]), Number(pt[1])] as [number, number])
+        : coords.lat !== null && coords.lng !== null
+        ? ([[coords.lat, coords.lng]] as [number, number][])
+        : [];
+      const whoLabel = rowObj.driver_name
+        ? `${String(rowObj.driver_name)}${rowObj.plate ? ` · ${String(rowObj.plate)}` : ''}`
+        : null;
+
       normalizedAlerts.push({
         id: String(r.id),
         sourceTable: 'fletes_alertas_sos',
         user_id: r.user_id ? String(r.user_id) : null,
-        role: String(r.role || 'pasajero'),
+        role: normalizedRole,
         lat: coords.lat,
         lng: coords.lng,
-        status: normalizeSosStatus(r.status),
-        reason: r.reason ? String(r.reason) : 'Alerta SOS',
+        status: normalizeSosStatus(rowObj.estado ?? rowObj.status),
+        reason: whoLabel || (r.reason ? String(r.reason) : 'Alerta SOS Activa'),
+        trail: rawTrail,
         created_at: String(r.created_at || ''),
       });
     }

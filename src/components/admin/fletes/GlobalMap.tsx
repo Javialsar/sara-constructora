@@ -31,6 +31,7 @@ interface SosAlertRecord {
   lng: number | null;
   status: string;
   reason?: string | null;
+  trail?: [number, number][];
   created_at: string;
 }
 
@@ -672,9 +673,82 @@ export default function GlobalMap() {
         })
         .subscribe();
 
+      // Canal de prioridad alta para SOS en vivo (Pasajeros y Conductores) + telemetría cada 3s
+      const liveSosCh = supabase
+        .channel('gobee:sos-live')
+        .on('broadcast', { event: 'sos_trigger' }, ({ payload }) => {
+          const p = (payload || {}) as Record<string, unknown>;
+          const lat = Number(p.lat);
+          const lng = Number(p.lng);
+          const id = String(p.id || `SOS-LIVE-${Date.now()}`);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            if (!sosMuted) playSosSirenTone();
+            knownSosIdsRef.current.add(id);
+            setSosAlerts((prev) => {
+              const filtered = prev.filter((a) => a.id !== id);
+              return [
+                {
+                  id,
+                  role: String(p.role || 'pasajero'),
+                  lat,
+                  lng,
+                  status: 'activa',
+                  reason: String(p.reason || 'Alerta SOS Prioridad Alta'),
+                  trail: [[lat, lng]],
+                  created_at: String(p.created_at || new Date().toISOString()),
+                },
+                ...filtered,
+              ];
+            });
+            setSelectedSosId(id);
+            setFocusTarget({ lat, lng, zoom: 17, ts: Date.now() });
+          }
+          void fetchSosState(id);
+        })
+        .on('broadcast', { event: 'sos_telemetry' }, ({ payload }) => {
+          const p = (payload || {}) as Record<string, unknown>;
+          const lat = Number(p.lat);
+          const lng = Number(p.lng);
+          const id = String(p.id || '');
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+          setSosAlerts((prev) => {
+            const idx = prev.findIndex((a) => (id && a.id === id) || a.status !== 'resuelta');
+            if (idx === -1) {
+              const liveId = id || `SOS-LIVE-${Date.now()}`;
+              return [
+                {
+                  id: liveId,
+                  role: String(p.role || 'pasajero'),
+                  lat,
+                  lng,
+                  status: 'activa',
+                  reason: String(p.driverName || 'Telemetría SOS en vivo'),
+                  trail: [[lat, lng]],
+                  created_at: String(p.recorded_at || new Date().toISOString()),
+                },
+                ...prev,
+              ];
+            }
+            const next = [...prev];
+            const current = next[idx];
+            const prevTrail = Array.isArray(current.trail) ? current.trail : [];
+            next[idx] = {
+              ...current,
+              lat,
+              lng,
+              trail: [...prevTrail, [lat, lng] as [number, number]].slice(-120),
+            };
+            return next;
+          });
+          setFocusTarget({ lat, lng, zoom: 17, ts: Date.now() });
+        })
+        .subscribe();
+
       channelCleanup = () => {
         void supabase.removeChannel(ch);
         void supabase.removeChannel(broadcastCh);
+        void supabase.removeChannel(liveSosCh);
       };
     } catch {
       // Realtime optional fallback to 8s polling
@@ -710,6 +784,7 @@ export default function GlobalMap() {
           role: a.role || 'pasajero',
           status: a.status || 'activa',
           reason: a.reason,
+          trail: a.trail,
           created_at: a.created_at,
         })),
     [activeSosAlerts]

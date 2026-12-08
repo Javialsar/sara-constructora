@@ -19,7 +19,53 @@ export async function POST(req: NextRequest) {
     const { user, isAdmin } = await requireServerAuth(req);
     const body = (await req.json().catch(() => null)) as {
       packets?: TelemetryPacketInput[];
+      alert_id?: string | null;
+      ride_id?: string | null;
+      lat?: number;
+      lng?: number;
+      speed_kmh?: number;
+      recorded_at?: string;
     } | null;
+
+    const admin = createAdminClient();
+
+    // Soporte para ping GPS en vivo cada 3s desde SaraFloatingSosButton (Pasajero y Conductor)
+    if (body && !Array.isArray(body.packets) && Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng))) {
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      const alertId = String(body.alert_id || '').trim();
+
+      if (alertId && !alertId.startsWith('SOS-LOCAL-')) {
+        const { data: existingAlert } = await admin
+          .from('fletes_alertas_sos')
+          .select('id, detalles')
+          .eq('id', alertId)
+          .maybeSingle();
+
+        if (existingAlert) {
+          const prevDetalles = ((existingAlert.detalles as Record<string, unknown>) || {});
+          const prevTrail = Array.isArray(prevDetalles.trail)
+            ? (prevDetalles.trail as [number, number][])
+            : [];
+          const nextTrail = [...prevTrail, [lat, lng] as [number, number]].slice(-120);
+
+          await admin
+            .from('fletes_alertas_sos')
+            .update({
+              latitud: lat,
+              longitud: lng,
+              detalles: {
+                ...prevDetalles,
+                trail: nextTrail,
+                last_ping_at: body.recorded_at || new Date().toISOString(),
+              },
+            })
+            .eq('id', alertId);
+        }
+      }
+
+      return NextResponse.json({ success: true, updated: true, lat, lng });
+    }
 
     if (!body?.packets || !Array.isArray(body.packets) || body.packets.length === 0) {
       return NextResponse.json(
@@ -28,7 +74,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const admin = createAdminClient();
     const firstAlertId = body.packets[0]?.sosAlertId;
     if (!firstAlertId) {
       return NextResponse.json({ success: false, error: 'sosAlertId requerido.' }, { status: 400 });
