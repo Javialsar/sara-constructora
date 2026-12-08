@@ -50,6 +50,8 @@ import AdminGobeeRentaPanel from '@/components/admin/fletes/AdminGobeeRentaPanel
 import AdminGobeeSecuritySosPanel from '@/components/admin/fletes/AdminGobeeSecuritySosPanel';
 import AdminGobeeCrmAndAiPanel from '@/components/admin/fletes/AdminGobeeCrmAndAiPanel';
 import AdminGobeeHistoryReportsPanel from '@/components/admin/fletes/AdminGobeeHistoryReportsPanel';
+import { AdminGobeeVehicleTypesPanel } from '@/components/gobee/admin/AdminGobeeVehicleTypesPanel';
+import { AdminGobeeBankAccountsPanel } from '@/components/gobee/admin/AdminGobeeBankAccountsPanel';
 import {
   AdminGobeeClientsPanel,
   type GobeeAdminClientItem,
@@ -106,6 +108,7 @@ type AdminFletesTab =
   | 'mapa'
   | 'despacho'
   | 'vehiculos'
+  | 'tipos_vehiculos'
   | 'clientes'
   | 'historial'
   | 'renta'
@@ -113,6 +116,7 @@ type AdminFletesTab =
   | 'sos'
   | 'crm_ia'
   | 'recargas'
+  | 'cuentas_qr'
   | 'retiros'
   | 'notificaciones'
   | 'promociones';
@@ -509,7 +513,10 @@ export default function AdminFletes() {
   const activeDomain =
     activeTab === 'dashboard' || activeTab === 'mapa' || activeTab === 'despacho'
       ? 'operacion'
-      : activeTab === 'vehiculos' || activeTab === 'renta' || activeTab === 'planes'
+      : activeTab === 'vehiculos' ||
+          activeTab === 'tipos_vehiculos' ||
+          activeTab === 'renta' ||
+          activeTab === 'planes'
         ? 'flota'
         : activeTab === 'sos' || activeTab === 'crm_ia'
           ? 'seguridad'
@@ -522,6 +529,7 @@ export default function AdminFletes() {
     dashboard: 'Resumen Analítico GoBee',
     despacho: 'Torre de Despacho Multi-Vertical & Backhaul',
     vehiculos: 'Conductores, Vehículos & KYC',
+    tipos_vehiculos: 'Catálogo de Tipos de Vehículos (Conductores y Pasajeros)',
     clientes: 'Clientes GoBee, Zonas & Ranking Top VIP',
     historial: 'Historial de Usuarios, Viajes & Reportes (Excel / PDF)',
     renta: 'Renta de Vehículos (Estilo Turo) & Escrow',
@@ -529,6 +537,7 @@ export default function AdminFletes() {
     sos: 'Centro SOS en Vivo, UAFE & Bitácora',
     crm_ia: 'Copiloto Operativo IA, CRM & Feature Flags',
     recargas: 'Validación de Recargas IA & Manuales',
+    cuentas_qr: 'Cuentas Bancarias y Códigos QR Oficiales',
     retiros: 'Retiros Bancarios & Tesorería Custodiada',
     promociones: 'Promociones Dinámicas & Guardrail de Margen',
     notificaciones: 'Notificaciones Push Zonificadas',
@@ -550,6 +559,7 @@ export default function AdminFletes() {
       title: 'Flota & Verticales',
       items: [
         { id: 'vehiculos', label: 'Conductores & KYC', icon: <Truck className="w-4 h-4" /> },
+        { id: 'tipos_vehiculos', label: 'Tipos de Vehículos', icon: <Car className="w-4 h-4" /> },
         { id: 'clientes', label: 'Clientes & Top VIP', icon: <Users className="w-4 h-4" /> },
         { id: 'historial', label: 'Historial & Reportes', icon: <FileText className="w-4 h-4" /> },
         { id: 'renta', label: 'Renta (Turo) & Escrow', icon: <Car className="w-4 h-4" /> },
@@ -572,6 +582,7 @@ export default function AdminFletes() {
           icon: <Wallet className="w-4 h-4" />,
           badge: autonomousRecharges.length + pendingRechargesCount,
         },
+        { id: 'cuentas_qr', label: 'Cuentas y QRs', icon: <Landmark className="w-4 h-4" /> },
         { id: 'retiros', label: 'Retiros & Tesorería', icon: <Receipt className="w-4 h-4" /> },
         { id: 'promociones', label: 'Promociones', icon: <Gift className="w-4 h-4" /> },
         { id: 'notificaciones', label: 'Notificaciones', icon: <Bell className="w-4 h-4" /> },
@@ -776,6 +787,7 @@ export default function AdminFletes() {
       {activeTab === 'dashboard' && <AnalyticsDashboard />}
       {activeTab === 'mapa' && <GlobalMap />}
       {activeTab === 'despacho' && <AdminGobeeDispatchPanel drivers={drivers} onToast={showToast} />}
+      {activeTab === 'tipos_vehiculos' && <AdminGobeeVehicleTypesPanel onToast={showToast} />}
       {activeTab === 'clientes' && (
         <AdminGobeeClientsPanel clients={clients} loading={loadingDirectory} />
       )}
@@ -784,6 +796,7 @@ export default function AdminFletes() {
       {activeTab === 'planes' && <PlanManager onToast={showToast} />}
       {activeTab === 'sos' && <AdminGobeeSecuritySosPanel onToast={showToast} />}
       {activeTab === 'crm_ia' && <AdminGobeeCrmAndAiPanel onToast={showToast} />}
+      {activeTab === 'cuentas_qr' && <AdminGobeeBankAccountsPanel onToast={showToast} />}
       {activeTab === 'retiros' && <AdminGobeeTreasuryPanel onToast={showToast} />}
       {activeTab === 'notificaciones' && <AdminGobeeNotificationsPanel onToast={showToast} />}
       {activeTab === 'promociones' && (

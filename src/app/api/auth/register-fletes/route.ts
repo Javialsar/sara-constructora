@@ -58,14 +58,50 @@ export async function POST(req: NextRequest) {
 
     const adminClient = await createSupabaseAdminClient();
 
-    const vehicleSpec = getDriverVehicleSpec(vehicleCategory);
-    const allowedMods = getAllowedModalidadesForVehicle(vehicleSpec.id);
+    // Resolver tipo de vehículo priorizando el catálogo vivo configurado en /admin/fletes -> Tipos de Vehículos
+    let resolvedVehicleId: string = String(vehicleCategory || 'AUTO_SEDAN').trim().toUpperCase();
+    let allowedMods: string[] = [];
+
+    try {
+      const { data: paramRow } = await adminClient
+        .from('parametros_globales')
+        .select('indirectos_default')
+        .eq('id', 1)
+        .maybeSingle();
+      const ind =
+        paramRow?.indirectos_default && typeof paramRow.indirectos_default === 'object'
+          ? (paramRow.indirectos_default as Record<string, unknown>)
+          : {};
+      const customList = Array.isArray(ind.gobee_vehicle_types)
+        ? (ind.gobee_vehicle_types as Array<{
+            id?: string;
+            active?: boolean;
+            allowedModalidades?: string[];
+          }>)
+        : [];
+      const matchedCustom = customList.find(
+        (v) => v && v.active !== false && String(v.id || '').toUpperCase() === resolvedVehicleId
+      );
+      if (matchedCustom && Array.isArray(matchedCustom.allowedModalidades) && matchedCustom.allowedModalidades.length > 0) {
+        resolvedVehicleId = String(matchedCustom.id).toUpperCase();
+        allowedMods = matchedCustom.allowedModalidades.map((m) => String(m).toLowerCase());
+      }
+    } catch {
+      // fallback a taxonomía estática
+    }
+
+    if (allowedMods.length === 0) {
+      const vehicleSpec = getDriverVehicleSpec(vehicleCategory);
+      resolvedVehicleId = vehicleSpec.id;
+      allowedMods = getAllowedModalidadesForVehicle(vehicleSpec.id);
+    }
+
     const filteredServicios =
       userRole === 'transportista'
         ? (Array.isArray(serviciosHabilitados) && serviciosHabilitados.length > 0
             ? serviciosHabilitados
                 .map((s: unknown) => String(s).toLowerCase())
-                .filter((s: string) => allowedMods.includes(s as (typeof allowedMods)[number]))
+                .filter((s: string) => allowedMods.includes(s))
             : allowedMods)
         : undefined;
     const finalServicios =
@@ -93,8 +129,8 @@ export async function POST(req: NextRequest) {
         telefono: cleanTelefono,
         phone: cleanTelefono,
         placa: userRole === 'transportista' ? cleanPlaca : undefined,
-        vehicle_category: userRole === 'transportista' ? vehicleSpec.id : undefined,
-        tipo_vehiculo: userRole === 'transportista' ? vehicleSpec.id : undefined,
+        vehicle_category: userRole === 'transportista' ? resolvedVehicleId : undefined,
+        tipo_vehiculo: userRole === 'transportista' ? resolvedVehicleId : undefined,
         servicios_habilitados: finalServicios,
         empresa: cleanEmpresa || undefined,
         role: userRole,

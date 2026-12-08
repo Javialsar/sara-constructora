@@ -54,8 +54,8 @@ import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
 import {
   DRIVER_VEHICLE_CATALOG,
   getAllowedModalidadesForVehicle,
-  type DriverVehicleCategory,
 } from '@/lib/fletes/vehicleTaxonomy';
+import type { GobeeConfiguredVehicleType } from '@/app/api/gobee/vehicle-types/route';
 import { speakGobeeText, unlockGobeeSpeech } from '@/components/gobee/WelcomeVoiceGreeting';
 
 const AUTOFILL_DARK_CLASS =
@@ -168,12 +168,33 @@ function GobeeAuthForm() {
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [placa, setPlaca] = useState('');
-  const [vehicleCategory, setVehicleCategory] = useState<DriverVehicleCategory>('AUTO_SEDAN');
+  const [vehicleCatalog, setVehicleCatalog] = useState<
+    Array<{
+      id: string;
+      label: string;
+      licenciaAnt: string;
+      allowedModalidades: Array<'viajes' | 'mandaditos' | 'fletes' | 'renta'>;
+    }>
+  >(() =>
+    DRIVER_VEHICLE_CATALOG.map((v) => ({
+      id: v.id,
+      label: v.label,
+      licenciaAnt: v.licenciaAnt,
+      allowedModalidades: [...v.allowedModalidades],
+    }))
+  );
+  const [vehicleCategory, setVehicleCategory] = useState<string>('AUTO_SEDAN');
   const [serviciosHabilitados, setServiciosHabilitados] = useState<string[]>([
     'viajes',
     'mandaditos',
     'renta',
   ]);
+
+  const getAllowedForSelectedVehicle = (catId: string) => {
+    const found = vehicleCatalog.find((v) => v.id === catId);
+    if (found && found.allowedModalidades.length > 0) return found.allowedModalidades;
+    return getAllowedModalidadesForVehicle(catId);
+  };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -218,6 +239,33 @@ function GobeeAuthForm() {
       })
       .catch(() => {
         // Mantiene valores base determinísticos sin interrumpir UX
+      });
+
+    // Cargar catálogo vivo de tipos de vehículos configurados en /admin/fletes
+    fetch('/api/gobee/vehicle-types', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { vehicleTypes?: GobeeConfiguredVehicleType[] } | null) => {
+        if (!active || !data?.vehicleTypes || data.vehicleTypes.length === 0) return;
+        const mapped = data.vehicleTypes
+          .filter((v) => v.active !== false)
+          .map((v) => ({
+            id: v.id,
+            label: v.label,
+            licenciaAnt: v.licenciaAnt || 'Licencia B',
+            allowedModalidades: v.allowedModalidades,
+          }));
+        if (mapped.length > 0) {
+          setVehicleCatalog(mapped);
+          setVehicleCategory((prev) => {
+            const exists = mapped.find((m) => m.id === prev);
+            const target = exists ?? mapped[0];
+            setServiciosHabilitados([...target.allowedModalidades]);
+            return target.id;
+          });
+        }
+      })
+      .catch(() => {
+        // Mantiene catálogo base local si falla la red
       });
 
     return () => {
@@ -937,13 +985,13 @@ function GobeeAuthForm() {
                           required
                           value={vehicleCategory}
                           onChange={(e) => {
-                            const nextCat = e.target.value as DriverVehicleCategory;
+                            const nextCat = e.target.value;
                             setVehicleCategory(nextCat);
-                            setServiciosHabilitados(getAllowedModalidadesForVehicle(nextCat));
+                            setServiciosHabilitados([...getAllowedForSelectedVehicle(nextCat)]);
                           }}
                           className="w-full min-h-[48px] px-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-sm font-bold text-white focus:border-[#FDBE3B] focus:outline-none"
                         >
-                          {DRIVER_VEHICLE_CATALOG.map((veh) => (
+                          {vehicleCatalog.map((veh) => (
                             <option key={veh.id} value={veh.id} className="bg-[#090f1d] text-white">
                               {veh.label} ({veh.licenciaAnt})
                             </option>
@@ -962,7 +1010,7 @@ function GobeeAuthForm() {
                             { id: 'fletes', label: 'Fletes' },
                             { id: 'renta', label: 'Renta' },
                           ].map((srv) => {
-                            const allowed = getAllowedModalidadesForVehicle(vehicleCategory).includes(
+                            const allowed = getAllowedForSelectedVehicle(vehicleCategory).includes(
                               srv.id as 'viajes' | 'mandaditos' | 'fletes' | 'renta'
                             );
                             const active = allowed && serviciosHabilitados.includes(srv.id);

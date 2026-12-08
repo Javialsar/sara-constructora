@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   Zap, 
   Users, 
@@ -15,6 +15,12 @@ import {
   PRESETS_MANDADITOS,
   VehicleOptionUI,
 } from '@/lib/agents/fletes/saraFletesUXUIDesigner';
+import type { GobeeConfiguredVehicleType } from '@/app/api/gobee/vehicle-types/route';
+
+type LiveVehicleOption = VehicleOptionUI & {
+  costoKmUSD?: number;
+  costoMinUSD?: number;
+};
 
 interface SaraViajesMandaditosQuickOrderProps {
   modalidad: 'viajes' | 'mandaditos';
@@ -47,14 +53,58 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
   onRequestConfirm
 }) => {
   const config = MODALIDADES_SARA_FLETES[modalidad];
+  const [liveAdminVehicles, setLiveAdminVehicles] = useState<GobeeConfiguredVehicleType[] | null>(
+    null
+  );
+
+  // Cargar catálogo vivo de tipos de vehículos configurados en /admin/fletes -> Tipos de Vehículos
+  useEffect(() => {
+    let active = true;
+    fetch('/api/gobee/vehicle-types', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { vehicleTypes?: GobeeConfiguredVehicleType[] } | null) => {
+        if (!active || !data?.vehicleTypes || data.vehicleTypes.length === 0) return;
+        setLiveAdminVehicles(data.vehicleTypes.filter((v) => v.active !== false));
+      })
+      .catch(() => {
+        // Mantiene fallback local instantáneo
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const vehiculosDisponibles: LiveVehicleOption[] = useMemo(() => {
+    if (liveAdminVehicles && liveAdminVehicles.length > 0) {
+      const filtrados = liveAdminVehicles
+        .filter((v) => v.allowedModalidades.includes(modalidad))
+        .map((v, idx): LiveVehicleOption => ({
+          id: v.id,
+          nombre: v.label,
+          subtitulo: v.capacidadTexto,
+          icono: v.icono || '🚗',
+          capacidadTexto: v.capacidadTexto,
+          tarifaBaseMinUSD: v.tarifaBaseMinUSD,
+          tiempoLlegadaMinutos: v.tiempoLlegadaMinutos || 4,
+          popular: idx === 0,
+          costoKmUSD: v.costoKmUSD,
+          costoMinUSD: v.costoMinUSD,
+        }));
+      if (filtrados.length > 0) return filtrados;
+    }
+    return config.vehiculos;
+  }, [liveAdminVehicles, modalidad, config.vehiculos]);
+
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
-    config.vehiculos[0]?.id || ''
+    vehiculosDisponibles[0]?.id || ''
   );
 
   useEffect(() => {
-    setSelectedVehicleId(config.vehiculos[0]?.id || '');
+    setSelectedVehicleId((prev) =>
+      vehiculosDisponibles.some((v) => v.id === prev) ? prev : vehiculosDisponibles[0]?.id || ''
+    );
     setCustomOffer(null);
-  }, [modalidad, config.vehiculos]);
+  }, [modalidad, vehiculosDisponibles]);
   
   // Parámetros específicos de Viajes
   const [pasajerosCount, setPasajerosCount] = useState<number>(1);
@@ -73,23 +123,34 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
   const [offerDraft, setOfferDraft] = useState<string>('');
 
   // Vehículo seleccionado actualmente
-  const selectedVehicle = config.vehiculos.find(v => v.id === selectedVehicleId) || config.vehiculos[0];
+  const selectedVehicle =
+    vehiculosDisponibles.find((v) => v.id === selectedVehicleId) || vehiculosDisponibles[0];
   const offerContextKey = `${modalidad}:${selectedVehicle?.id ?? ''}`;
 
   // Cálculo de tarifa dinámica para la tarjeta seleccionada
-  const calcularTarifaVehiculo = (v: VehicleOptionUI): number => {
+  const calcularTarifaVehiculo = (v: LiveVehicleOption): number => {
     const d = Math.max(0.5, distanciaKm);
     let tarifa = v.tarifaBaseMinUSD;
 
     if (modalidad === 'viajes') {
-      const costoKm = v.id === 'AUTO_PREMIUM' ? 0.65 : v.id === 'MINIVAN_PASS' ? 0.85 : 0.48;
-      const costoMin = v.id === 'AUTO_SEDAN' ? 0.08 : 0.10;
+      const costoKm =
+        typeof v.costoKmUSD === 'number'
+          ? v.costoKmUSD
+          : v.id === 'AUTO_PREMIUM'
+          ? 0.65
+          : v.id === 'MINIVAN_PASS'
+          ? 0.85
+          : 0.48;
+      const costoMin =
+        typeof v.costoMinUSD === 'number' ? v.costoMinUSD : v.id === 'AUTO_SEDAN' ? 0.08 : 0.10;
       const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (duracionEstimadaMin * costoMin);
       tarifa = Math.max(v.tarifaBaseMinUSD, subtotal);
     } else {
-      // Mandaditos (Moto, Moto Térmica, Auto, Pickup)
+      // Mandaditos (Moto, Moto Térmica, Auto, Pickup o personalizados)
       const costoKm =
-        v.id === 'DELIVERY_MOTO'
+        typeof v.costoKmUSD === 'number'
+          ? v.costoKmUSD
+          : v.id === 'DELIVERY_MOTO'
           ? 0.40
           : v.id === 'DELIVERY_MOTO_TERMICA'
           ? 0.45
@@ -156,14 +217,14 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
 
         <div
           className={`flex overflow-x-auto snap-x gap-2 pb-1 -mx-1 px-1 sm:grid ${
-            config.vehiculos.length <= 2
+            vehiculosDisponibles.length <= 2
               ? 'sm:grid-cols-2'
-              : config.vehiculos.length === 3
+              : vehiculosDisponibles.length === 3
               ? 'sm:grid-cols-3'
               : 'sm:grid-cols-4'
           } sm:overflow-visible sm:mx-0 sm:px-0 sm:pb-0`}
         >
-          {config.vehiculos.map((v) => {
+          {vehiculosDisponibles.map((v) => {
             const isSelected = selectedVehicleId === v.id;
             const precio = calcularTarifaVehiculo(v);
 
