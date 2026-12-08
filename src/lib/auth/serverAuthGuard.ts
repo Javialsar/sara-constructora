@@ -65,7 +65,8 @@ export async function requireServerAuth(request?: Request): Promise<VerifiedServ
     user.app_metadata?.es_admin === true ||
     user.app_metadata?.sara_master === true ||
     role === 'admin' ||
-    role === 'superadmin'
+    role === 'superadmin' ||
+    role === 'tecnico'
   )
 
   return { user, isAdmin, role }

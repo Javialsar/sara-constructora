@@ -307,19 +307,41 @@ export function SaraFloatingSosButton({
       }
     }
 
-    // (b) Persistencia Zero-Trust en Backend para Central de Monitoreo 24/7 (/admin/fletes) y ECU-911
-    dispatchSosAlertAction({
-      fleteId,
-      userType,
-      driverName,
-      plate,
-      lat: currentCoords[0],
-      lng: currentCoords[1]
+    // (b) Persistencia Zero-Trust vía REST API garantizada (/api/fletes/sos/trigger) para Central 24/7 y Centro SOS
+    const normalizedRole = userType === 'conductor' ? 'conductor' : 'pasajero';
+    const createdAtIso = new Date().toISOString();
+
+    fetch('/api/fletes/sos/trigger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'trigger',
+        fleteId,
+        userType,
+        driverName,
+        plate,
+        lat: currentCoords[0],
+        lng: currentCoords[1],
+      }),
     })
-      .then((res) => {
-        const persistedId = res?.alertaId || sosData.id;
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then(async (restRes: { success?: boolean; alertaId?: string; alert?: Record<string, unknown> } | null) => {
+        let persistedId = restRes?.alertaId || null;
+        if (!persistedId) {
+          const fallbackRes = await dispatchSosAlertAction({
+            fleteId,
+            userType,
+            driverName,
+            plate,
+            lat: currentCoords[0],
+            lng: currentCoords[1],
+          }).catch(() => null);
+          persistedId = fallbackRes?.alertaId || sosData.id;
+        }
         activeServerAlertIdRef.current = persistedId;
-        // Broadcast de prioridad alta inmediato al mapa del administrador (/admin/fletes)
+
+        // Broadcast de prioridad alta inmediato al mapa y Centro SOS de /admin/fletes
         const supabase = createClient();
         const ch = supabase.channel('gobee:sos-live');
         ch.subscribe((status) => {
@@ -329,13 +351,18 @@ export function SaraFloatingSosButton({
               event: 'sos_trigger',
               payload: {
                 id: persistedId,
-                role: userType === 'conductor' ? 'conductor' : 'pasajero',
-                driverName,
-                plate,
+                role: normalizedRole,
+                driverName: String(restRes?.alert?.driver_name || driverName),
+                driver_name: String(restRes?.alert?.driver_name || driverName),
+                plate: String(restRes?.alert?.plate || plate || ''),
+                flete_id: fleteId || 'SOS-GENERAL',
                 lat: currentCoords[0],
                 lng: currentCoords[1],
-                reason: `${driverName}${plate ? ` · ${plate}` : ''} (${userType.toUpperCase()})`,
-                created_at: new Date().toISOString(),
+                reason: String(
+                  restRes?.alert?.reason ||
+                    `${driverName}${plate ? ` · ${plate}` : ''} (${normalizedRole.toUpperCase()})`
+                ),
+                created_at: String(restRes?.alert?.created_at || createdAtIso),
               },
             });
             setTimeout(() => void supabase.removeChannel(ch), 1500);
@@ -355,7 +382,13 @@ export function SaraFloatingSosButton({
     stopEmergencyAudio();
 
     if (serverId) {
-      void deactivateSosAlertAction(serverId);
+      fetch('/api/fletes/sos/trigger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'deactivate', alertId: serverId }),
+      }).catch(() => {
+        void deactivateSosAlertAction(serverId);
+      });
       const supabase = createClient();
       const ch = supabase.channel('gobee:sos-live');
       ch.subscribe((status) => {

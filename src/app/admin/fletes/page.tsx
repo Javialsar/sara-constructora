@@ -159,20 +159,32 @@ export default function AdminFletes() {
   const loadAutonomousRecharges = useCallback(async () => {
     setLoadingAutoRecharges(true);
     try {
+      const apiRes = await fetch('/api/admin/gobee/recharges', { cache: 'no-store' });
+      const apiData = await apiRes.json().catch(() => null);
+      if (apiRes.ok && apiData?.success && Array.isArray(apiData.recharges)) {
+        setAutonomousRecharges(apiData.recharges as GobeeAutonomousRechargeAudit[]);
+        return;
+      }
+
       const res = await listAutonomousRechargesAdminAction();
       if (res.success) {
         setAutonomousRecharges(res.recharges);
+      } else if (apiData?.error) {
+        showToast(`⚠️ ${apiData.error}`);
       }
     } finally {
       setLoadingAutoRecharges(false);
     }
-  }, []);
+  }, [showToast]);
 
-  // Recargar Recargas IA automáticamente cada vez que el admin abre la pestaña 'recargas'
+  // Recargar Recargas IA automáticamente cada vez que el admin abre la pestaña 'recargas' + polling respaldo 8s
   useEffect(() => {
-    if (activeTab === 'recargas') {
+    if (activeTab !== 'recargas') return;
+    void loadAutonomousRecharges();
+    const interval = setInterval(() => {
       void loadAutonomousRecharges();
-    }
+    }, 8000);
+    return () => clearInterval(interval);
   }, [activeTab, loadAutonomousRecharges]);
 
   // Sincronización en Tiempo Real de Recargas IA (Conductores + Pasajeros) en /admin/fletes
@@ -180,8 +192,21 @@ export default function AdminFletes() {
     const client = createClient();
     const channel = client
       .channel('gobee:admin-recharges-live')
-      .on('broadcast', { event: 'recharge_approved' }, () => {
+      .on('broadcast', { event: 'recharge_approved' }, ({ payload }) => {
+        const p = (payload || {}) as { recharge?: GobeeAutonomousRechargeAudit; amount?: number; role?: string };
+        if (p.recharge && p.recharge.id) {
+          setAutonomousRecharges((prev) => {
+            if (prev.some((r) => r.id === p.recharge!.id)) return prev;
+            return [p.recharge!, ...prev];
+          });
+        }
         void loadAutonomousRecharges();
+        setTimeout(() => void loadAutonomousRecharges(), 800);
+        showToast(
+          `💳 Nueva recarga auto-validada (${p.role === 'driver' ? 'Conductor' : 'Pasajero'}${
+            typeof p.amount === 'number' ? ` · $${p.amount.toFixed(2)} USD` : ''
+          }) sincronizada en vivo.`
+        );
       })
       .on(
         'postgres_changes',

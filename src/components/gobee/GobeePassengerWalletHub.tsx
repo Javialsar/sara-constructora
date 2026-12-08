@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -116,6 +118,7 @@ export default function GobeePassengerWalletHub({
 }: {
   initialUser: GobeeInitialSessionUser | null;
 }) {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [rules, setRules] = useState<PromoRules>({
@@ -347,8 +350,38 @@ export default function GobeePassengerWalletHub({
         setRechargeModalOpen(false);
         setRechargeStep(1);
         setBankRef('');
-        setBanner({ type: 'success', text: data.message });
+        setBanner({
+          type: 'success',
+          text: `${data.message} Volviendo al mapa principal...`,
+        });
+
+        // Notificar en tiempo real a /admin/fletes -> Recargas IA
+        try {
+          const supabase = createClient();
+          const ch = supabase.channel('gobee:admin-recharges-live');
+          ch.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              void ch.send({
+                type: 'broadcast',
+                event: 'recharge_approved',
+                payload: {
+                  role: 'passenger',
+                  amount: rechargeAmount,
+                  recharge: data.recharge || null,
+                  at: Date.now(),
+                },
+              });
+              setTimeout(() => void supabase.removeChannel(ch), 1200);
+            }
+          });
+        } catch {
+          // Non-blocking
+        }
+
         await loadWalletData();
+        setTimeout(() => {
+          router.push('/modulos/fletes');
+        }, 1200);
       }
     } finally {
       setSubmittingRecharge(false);

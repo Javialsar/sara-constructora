@@ -4190,6 +4190,23 @@ export default function MiPerfilFletes() {
               const finalSaldo = res.success ? res.nuevoSaldo : +(balance + checkoutConfig.amount).toFixed(2);
               setBalance(finalSaldo);
               showToast(`¡Recarga de $${checkoutConfig.amount.toFixed(2)} USD acreditada exitosamente en servidor seguro! Tu nuevo saldo es $${finalSaldo.toFixed(2)} USD. Ref: ${txId}`);
+              // Notificar en tiempo real a /admin/fletes -> Recargas IA
+              try {
+                const sb = createClient();
+                const ch = sb.channel('gobee:admin-recharges-live');
+                ch.subscribe((status) => {
+                  if (status === 'SUBSCRIBED') {
+                    void ch.send({
+                      type: 'broadcast',
+                      event: 'recharge_approved',
+                      payload: { role: 'driver', amount: checkoutConfig.amount, at: Date.now() },
+                    });
+                    setTimeout(() => void sb.removeChannel(ch), 1200);
+                  }
+                });
+              } catch {
+                // Non-blocking
+              }
             }).catch(() => {
               const nuevo = +(balance + checkoutConfig.amount).toFixed(2);
               setBalance(nuevo);

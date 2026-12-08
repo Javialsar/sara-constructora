@@ -130,14 +130,64 @@ export default function AdminGobeeSecuritySosPanel({
     const supabase = createClient();
     const ch = supabase
       .channel('gobee:sos-live')
-      .on('broadcast', { event: 'sos_trigger' }, () => {
+      .on('broadcast', { event: 'sos_trigger' }, ({ payload }) => {
+        const p = (payload || {}) as Record<string, unknown>;
+        const newId = String(p.id || `SOS-LIVE-${Date.now()}`);
+        const lat = Number(p.lat);
+        const lng = Number(p.lng);
+        setSosAlerts((prev) => {
+          if (prev.some((a) => a.id === newId)) return prev;
+          const liveItem: DetailedSosAlert = {
+            id: newId,
+            user_id: p.user_id ? String(p.user_id) : null,
+            role: String(p.role || 'pasajero'),
+            lat: Number.isFinite(lat) ? lat : null,
+            lng: Number.isFinite(lng) ? lng : null,
+            status: 'activa',
+            reason: String(p.reason || 'Alerta SOS Activa'),
+            driver_name: p.driver_name
+              ? String(p.driver_name)
+              : p.driverName
+              ? String(p.driverName)
+              : null,
+            plate: p.plate ? String(p.plate) : null,
+            flete_id: p.flete_id ? String(p.flete_id) : null,
+            deactivated_at: null,
+            trail: Number.isFinite(lat) && Number.isFinite(lng) ? [[lat, lng]] : undefined,
+            created_at: String(p.created_at || new Date().toISOString()),
+          };
+          return [liveItem, ...prev];
+        });
         void loadSecurity();
+        setTimeout(() => void loadSecurity(), 700);
       })
-      .on('broadcast', { event: 'sos_cancel' }, () => {
+      .on('broadcast', { event: 'sos_cancel' }, ({ payload }) => {
+        const p = (payload || {}) as Record<string, unknown>;
+        const targetId = String(p.id || '');
+        if (targetId) {
+          setSosAlerts((prev) =>
+            prev.map((a) =>
+              a.id === targetId
+                ? {
+                    ...a,
+                    status: 'desactivada_usuario',
+                    deactivated_at: String(p.deactivated_at || new Date().toISOString()),
+                  }
+                : a
+            )
+          );
+        }
         void loadSecurity();
+        setTimeout(() => void loadSecurity(), 700);
       })
       .subscribe();
+
+    const interval = setInterval(() => {
+      void loadSecurity();
+    }, 10000);
+
     return () => {
+      clearInterval(interval);
       void supabase.removeChannel(ch);
     };
   }, [loadSecurity]);
