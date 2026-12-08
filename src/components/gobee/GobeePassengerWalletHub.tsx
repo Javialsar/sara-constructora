@@ -322,6 +322,7 @@ export default function GobeePassengerWalletHub({
         setRechargeStep(1);
         setBankRef('');
         setBanner({ type: 'success', text: data.message });
+        await loadWalletData();
       }
     } finally {
       setSubmittingRecharge(false);

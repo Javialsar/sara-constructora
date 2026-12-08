@@ -164,6 +164,28 @@ export default function AdminFletes() {
     }
   }, []);
 
+  // Sincronización en Tiempo Real de Recargas IA (Conductores + Pasajeros) en /admin/fletes
+  useEffect(() => {
+    const client = createClient();
+    const channel = client
+      .channel('gobee:admin-recharges-live')
+      .on('broadcast', { event: 'recharge_approved' }, () => {
+        void loadAutonomousRecharges();
+      })
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'parametros_globales', filter: 'id=eq.1' },
+        () => {
+          void loadAutonomousRecharges();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [loadAutonomousRecharges]);
+
   const loadGobeeDirectory = useCallback(async () => {
     setLoadingDirectory(true);
     try {
@@ -1130,7 +1152,7 @@ export default function AdminFletes() {
                 </div>
                 <div>
                   <h2 className="font-bold text-base">
-                    Recargas de Pasajeros Auto-Validadas por Cuadrilla IA (Cero Intervención Humana)
+                    Recargas de Pasajeros y Conductores Auto-Validadas por Cuadrilla IA (Cero Intervención Humana)
                   </h2>
                   <p className="text-xs text-slate-400">
                     SARA-PAGOS + SARA-PROMOS + SARA-BRAIN verifican QR, Transferencia y Tarjeta contra las cuentas de /admin/configuracion y acreditan el bono al instante.

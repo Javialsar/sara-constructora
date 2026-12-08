@@ -231,14 +231,37 @@ export function DriverWalletPanel({
           amount_usd: rechargeAmount,
           method: voucherMethod,
           bank_name: activeAccount?.banco || voucherMethod,
+          plate: plate || undefined,
           reference_number: voucherRef.trim(),
         }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
+        if (typeof data.new_balance_usd === 'number') {
+          setBalanceUsd(data.new_balance_usd);
+          setCanReceiveRides(data.new_balance_usd > 0);
+          onBalanceSynced?.(data.new_balance_usd);
+        }
         setFeedback({ ok: true, text: data.message });
         setVoucherRef('');
         setVoucherMethod(null);
+        void fetchWallet();
+
+        // Notificar en tiempo real a /admin/fletes -> Recargas IA
+        try {
+          const supabase = createClient();
+          const ch = supabase.channel('gobee:admin-recharges-live');
+          ch.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              void ch.send({
+                type: 'broadcast',
+                event: 'recharge_approved',
+                payload: { role: 'driver', amount: rechargeAmount, at: Date.now() },
+              });
+              setTimeout(() => void supabase.removeChannel(ch), 1500);
+            }
+          });
+        } catch {}
       } else {
         setFeedback({ ok: false, text: data?.error || 'No se pudo registrar el comprobante.' });
       }
