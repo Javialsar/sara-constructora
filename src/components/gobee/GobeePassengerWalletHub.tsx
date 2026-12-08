@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import {
   ArrowLeft,
@@ -119,6 +119,8 @@ export default function GobeePassengerWalletHub({
   initialUser: GobeeInitialSessionUser | null;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTabParam = searchParams.get('tab');
   const [loading, setLoading] = useState(true);
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [rules, setRules] = useState<PromoRules>({
@@ -202,21 +204,37 @@ export default function GobeePassengerWalletHub({
     loadWalletData();
   }, [loadWalletData]);
 
-  // Enfoque automático según parámetro ?tab=recargar|promociones|historial|referidos desde el menú hamburguesa
+  // Enfoque automático y reactivo según parámetro ?tab=recargar|transferir|promociones|historial|referidos
   useEffect(() => {
     if (loading || typeof window === 'undefined') return;
-    const tab = new URLSearchParams(window.location.search).get('tab');
-    if (tab === 'recargar' && initialUser) {
+    if (activeTabParam === 'recargar' && initialUser) {
+      setP2pModalOpen(false);
       setRechargeStep(1);
       setRechargeModalOpen(true);
-    } else if (tab === 'promociones') {
-      document.getElementById('sec-promociones')?.scrollIntoView({ behavior: 'smooth' });
-    } else if (tab === 'referidos') {
-      document.getElementById('sec-referidos')?.scrollIntoView({ behavior: 'smooth' });
-    } else if (tab === 'historial') {
-      document.getElementById('sec-historial')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (activeTabParam === 'transferir' && initialUser) {
+      setRechargeModalOpen(false);
+      setP2pReceipt(null);
+      setP2pModalOpen(true);
+    } else if (activeTabParam === 'promociones') {
+      setRechargeModalOpen(false);
+      setP2pModalOpen(false);
+      setTimeout(() => {
+        document.getElementById('sec-promociones')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    } else if (activeTabParam === 'referidos') {
+      setRechargeModalOpen(false);
+      setP2pModalOpen(false);
+      setTimeout(() => {
+        document.getElementById('sec-referidos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    } else if (activeTabParam === 'historial') {
+      setRechargeModalOpen(false);
+      setP2pModalOpen(false);
+      setTimeout(() => {
+        document.getElementById('sec-historial')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
     }
-  }, [loading, initialUser]);
+  }, [loading, initialUser, activeTabParam]);
 
   const cashbackProgress = useMemo(() => {
     const milestone = Math.max(1, Number(rules.cashback_spend_milestone || 50));

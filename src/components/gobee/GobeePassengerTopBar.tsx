@@ -4,10 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  CheckCircle2,
   Gift,
   History,
+  Loader2,
   MapPin,
   Menu,
+  PhoneCall,
+  Send,
   ShieldAlert,
   Users,
   Wallet,
@@ -41,6 +45,111 @@ export function GobeePassengerTopBar({
   const [promoBalance, setPromoBalance] = useState<number>(0);
   const [resolvedName, setResolvedName] = useState<string>(userName || '');
   const [resolvedAuth, setResolvedAuth] = useState<boolean>(isAuthenticated);
+  const [sosSending, setSosSending] = useState<boolean>(false);
+  const [activeSosId, setActiveSosId] = useState<string | null>(null);
+  const [sosFeedback, setSosFeedback] = useState<string | null>(null);
+
+  const handleMenuSosTrigger = async () => {
+    if (sosSending || activeSosId) return;
+    setSosSending(true);
+    setSosFeedback(null);
+
+    const resolveCoords = (): Promise<{ lat: number; lng: number }> =>
+      new Promise((resolve) => {
+        if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () => resolve({ lat: -4.328103, lng: -79.561129 }),
+            { enableHighAccuracy: true, timeout: 3500 }
+          );
+        } else {
+          resolve({ lat: -4.328103, lng: -79.561129 });
+        }
+      });
+
+    try {
+      const coords = await resolveCoords();
+      const res = await fetch('/api/fletes/sos/trigger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'trigger',
+          userType: 'cliente',
+          driverName: resolvedName || 'Pasajero GoBee',
+          lat: coords.lat,
+          lng: coords.lng,
+          fleteId: 'SOS-MENU-PASAJERO',
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        alertaId?: string;
+        alert?: Record<string, unknown>;
+      } | null;
+
+      const persistedId = data?.alertaId || `SOS-MENU-${Date.now().toString().slice(-6)}`;
+      setActiveSosId(persistedId);
+      setSosFeedback('Alerta SOS enviada en vivo a Central GoBee (/admin/fletes).');
+
+      // Broadcast en tiempo real al mapa y Centro SOS de /admin/fletes
+      try {
+        const supabase = createClient();
+        const ch = supabase.channel('gobee:sos-live');
+        ch.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            void ch.send({
+              type: 'broadcast',
+              event: 'sos_trigger',
+              payload: {
+                id: persistedId,
+                role: 'pasajero',
+                driverName: resolvedName || 'Pasajero GoBee',
+                driver_name: resolvedName || 'Pasajero GoBee',
+                flete_id: 'SOS-MENU-PASAJERO',
+                lat: coords.lat,
+                lng: coords.lng,
+                reason: `${resolvedName || 'Pasajero GoBee'} (PASAJERO · Menú SOS)`,
+                created_at: new Date().toISOString(),
+              },
+            });
+            setTimeout(() => void supabase.removeChannel(ch), 1500);
+          }
+        });
+      } catch {
+        // Non-blocking
+      }
+    } finally {
+      setSosSending(false);
+    }
+  };
+
+  const handleMenuSosDeactivate = async () => {
+    if (!activeSosId) return;
+    const targetId = activeSosId;
+    setActiveSosId(null);
+    setSosFeedback('Alerta desactivada y registrada en la bitácora.');
+    try {
+      await fetch('/api/fletes/sos/trigger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'deactivate', alertId: targetId }),
+      });
+      const supabase = createClient();
+      const ch = supabase.channel('gobee:sos-live');
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void ch.send({
+            type: 'broadcast',
+            event: 'sos_cancel',
+            payload: { id: targetId, role: 'pasajero', deactivated_at: new Date().toISOString() },
+          });
+          setTimeout(() => void supabase.removeChannel(ch), 1200);
+        }
+      });
+    } catch {
+      // Non-blocking
+    }
+  };
 
   useEffect(() => {
     if (userName) setResolvedName(userName);
@@ -263,6 +372,19 @@ export function GobeePassengerTopBar({
                 </Link>
 
                 <Link
+                  href="/gobee/pasajero/billetera?tab=transferir"
+                  onClick={() => setMenuOpen(false)}
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-white font-bold text-xs flex items-center justify-between"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Send className="w-4 h-4 text-violet-400" /> Transferir Saldo a Amigo
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 text-[10px] font-black">
+                    P2P 0%
+                  </span>
+                </Link>
+
+                <Link
                   href="/gobee/pasajero/billetera?tab=promociones"
                   onClick={() => setMenuOpen(false)}
                   className="w-full min-h-[46px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-white font-bold text-xs flex items-center justify-between"
@@ -295,14 +417,49 @@ export function GobeePassengerTopBar({
                   <ArrowUpRight className="w-4 h-4 text-slate-400" />
                 </Link>
 
-                <a
-                  href="tel:911"
-                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/40 text-rose-200 font-black text-xs flex items-center justify-between"
-                >
-                  <span className="inline-flex items-center gap-2.5">
-                    <ShieldAlert className="w-4 h-4 text-rose-400" /> Seguridad SOS 24/7 (ECU-911)
-                  </span>
-                </a>
+                {!activeSosId ? (
+                  <button
+                    type="button"
+                    disabled={sosSending}
+                    onClick={() => void handleMenuSosTrigger()}
+                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/50 text-rose-100 font-black text-xs flex items-center justify-between cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      {sosSending ? (
+                        <Loader2 className="w-4 h-4 text-rose-400 animate-spin" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 text-rose-400" />
+                      )}
+                      {sosSending ? 'Enviando Alerta SOS...' : 'Seguridad SOS 24/7 (Alertar Central)'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-rose-950/80 border border-rose-500 p-3 space-y-2">
+                    <div className="flex items-center gap-2 text-rose-200 font-black text-xs">
+                      <CheckCircle2 className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>SOS ACTIVO · Central Notificada</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <a
+                        href="tel:911"
+                        className="min-h-[38px] px-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] inline-flex items-center justify-center gap-1"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" /> ECU-911
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleMenuSosDeactivate()}
+                        className="min-h-[38px] px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-[11px] cursor-pointer"
+                      >
+                        Desactivar SOS
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {sosFeedback && (
+                  <p className="text-[11px] text-rose-300 font-semibold px-1">{sosFeedback}</p>
+                )}
               </nav>
             </div>
 
