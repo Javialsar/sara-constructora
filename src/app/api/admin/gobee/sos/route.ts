@@ -30,8 +30,11 @@ function parseCoordsFromRow(row: Record<string, unknown>): { lat: number | null;
   return { lat: null, lng: null };
 }
 
-function normalizeSosStatus(raw: unknown): 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta' {
+function normalizeSosStatus(
+  raw: unknown
+): 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta' | 'desactivada_usuario' {
   const s = String(raw || '').trim().toUpperCase();
+  if (s === 'DESACTIVADA_USUARIO' || s === 'FALSE_ALARM' || s === 'CANCELLED') return 'desactivada_usuario';
   if (s === 'RESOLVED' || s === 'RESUELTA' || s === 'CLOSED') return 'resuelta';
   if (s === 'ECU911_NOTIFICADO' || s === 'ECU911_NOTIFIED') return 'ecu911_notificado';
   if (s === 'EN_ATENCION' || s === 'IN_PROGRESS' || s === 'ACKNOWLEDGED') return 'en_atencion';
@@ -59,8 +62,12 @@ export async function GET(req: NextRequest) {
       role: string;
       lat: number | null;
       lng: number | null;
-      status: 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta';
+      status: 'activa' | 'en_atencion' | 'ecu911_notificado' | 'resuelta' | 'desactivada_usuario';
       reason: string | null;
+      driver_name?: string | null;
+      plate?: string | null;
+      flete_id?: string | null;
+      deactivated_at?: string | null;
       trail?: [number, number][];
       created_at: string;
     }> = [];
@@ -81,7 +88,19 @@ export async function GET(req: NextRequest) {
     }
 
     for (const r of legacySosRes.data || []) {
-      const coords = parseCoordsFromRow(r as Record<string, unknown>);
+      const rowObj = r as Record<string, unknown>;
+      const coords = parseCoordsFromRow(rowObj);
+      const det = (rowObj.details as Record<string, unknown>) || {};
+      const rawTrail = Array.isArray(det.trail)
+        ? (det.trail as unknown[])
+            .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
+            .map((pt) => [Number(pt[0]), Number(pt[1])] as [number, number])
+        : coords.lat !== null && coords.lng !== null
+        ? ([[coords.lat, coords.lng]] as [number, number][])
+        : [];
+      const drvName = det.driverName ? String(det.driverName) : null;
+      const drvPlate = det.plate ? String(det.plate) : null;
+      const fleteIdVal = det.fleteId ? String(det.fleteId) : null;
       normalizedAlerts.push({
         id: String(r.id),
         sourceTable: 'fletes_sos_alerts',
@@ -90,7 +109,12 @@ export async function GET(req: NextRequest) {
         lat: coords.lat,
         lng: coords.lng,
         status: normalizeSosStatus(r.status),
-        reason: String(r.alert_type || 'manual_sos'),
+        reason: drvName ? `${drvName}${drvPlate ? ` · ${drvPlate}` : ''}` : String(r.alert_type || 'manual_sos'),
+        driver_name: drvName,
+        plate: drvPlate,
+        flete_id: fleteIdVal,
+        deactivated_at: r.resolved_at ? String(r.resolved_at) : det.deactivated_at ? String(det.deactivated_at) : null,
+        trail: rawTrail,
         created_at: String(r.created_at || ''),
       });
     }
@@ -154,6 +178,10 @@ export async function GET(req: NextRequest) {
         lng: Number.isFinite(lng) ? lng : null,
         status: normalizeSosStatus(item.status),
         reason: item.reason ? String(item.reason) : 'Alerta SOS Activa',
+        driver_name: item.driver_name ? String(item.driver_name) : null,
+        plate: item.plate ? String(item.plate) : null,
+        flete_id: item.flete_id ? String(item.flete_id) : null,
+        deactivated_at: item.deactivated_at ? String(item.deactivated_at) : null,
         trail: rawTrail,
         created_at: String(item.created_at || ''),
       });
@@ -163,7 +191,9 @@ export async function GET(req: NextRequest) {
       (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
     );
 
-    const activeAlerts = normalizedAlerts.filter((a) => a.status !== 'resuelta');
+    const activeAlerts = normalizedAlerts.filter(
+      (a) => a.status !== 'resuelta' && a.status !== 'desactivada_usuario'
+    );
     const targetAlertId = alertId || (activeAlerts[0]?.id ? String(activeAlerts[0].id) : '');
     const evidence: Array<{
       name: string;
@@ -243,23 +273,40 @@ export async function PATCH(req: NextRequest) {
     }
 
     const admin = createAdminClient();
-    const dbStatusUpper =
-      status === 'resuelta' ? 'RESOLVED' : status === 'ecu911_notificado' ? 'ECU911_NOTIFIED' : 'IN_PROGRESS';
+    const nowIso = new Date().toISOString();
 
-    const tablesToTry: Array<'sos_alerts' | 'fletes_sos_alerts' | 'fletes_alertas_sos'> = sourceTable
-      ? [sourceTable]
-      : ['sos_alerts', 'fletes_sos_alerts', 'fletes_alertas_sos'];
+    // Actualizar cada tabla respetando estrictamente su CHECK constraint y columnas reales
+    // 1. sos_alerts ('ACTIVE', 'DISPATCHED_ECU911', 'RESOLVED', 'FALSE_ALARM')
+    const sosAlertsStatus =
+      status === 'resuelta' ? 'RESOLVED' : status === 'ecu911_notificado' ? 'DISPATCHED_ECU911' : 'ACTIVE';
+    await admin
+      .from('sos_alerts')
+      .update({
+        status: sosAlertsStatus,
+        ...(status === 'resuelta' ? { resolved_at: nowIso } : {}),
+      })
+      .eq('id', alertId)
+      .then(() => {}, () => {});
 
-    for (const tbl of tablesToTry) {
-      const nextVal = tbl === 'fletes_alertas_sos' ? status : dbStatusUpper;
-      await admin
-        .from(tbl)
-        .update({ status: nextVal, updated_at: new Date().toISOString() })
-        .eq('id', alertId)
-        .then(() => {}, () => {});
-    }
+    // 2. fletes_sos_alerts ('OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'FALSE_ALARM') — sin columna updated_at
+    const fletesSosStatus = status === 'resuelta' ? 'RESOLVED' : 'ACKNOWLEDGED';
+    await admin
+      .from('fletes_sos_alerts')
+      .update({
+        status: fletesSosStatus,
+        ...(status === 'resuelta' ? { resolved_at: nowIso } : {}),
+      })
+      .eq('id', alertId)
+      .then(() => {}, () => {});
 
-    // Actualizar también en parametros_globales.indirectos_default.gobee_sos_live_alerts
+    // 3. fletes_alertas_sos
+    await admin
+      .from('fletes_alertas_sos')
+      .update({ estado: status.toUpperCase() })
+      .eq('id', alertId)
+      .then(() => {}, () => {});
+
+    // 4. parametros_globales.indirectos_default.gobee_sos_live_alerts (garantizado)
     const { data: gpRow } = await admin
       .from('parametros_globales')
       .select('indirectos_default')
@@ -268,7 +315,14 @@ export async function PATCH(req: NextRequest) {
     const gpRaw = (gpRow?.indirectos_default as Record<string, unknown>) || {};
     if (Array.isArray(gpRaw.gobee_sos_live_alerts)) {
       const updatedSos = (gpRaw.gobee_sos_live_alerts as Array<Record<string, unknown>>).map((it) =>
-        String(it.id) === alertId ? { ...it, status, updated_at: new Date().toISOString() } : it
+        String(it.id) === alertId
+          ? {
+              ...it,
+              status,
+              updated_at: nowIso,
+              ...(status === 'resuelta' ? { deactivated_at: nowIso } : {}),
+            }
+          : it
       );
       await admin
         .from('parametros_globales')

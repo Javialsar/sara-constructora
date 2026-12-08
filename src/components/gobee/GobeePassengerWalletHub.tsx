@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GobeeInitialSessionUser } from '@/lib/gobee/getGobeeServerSession';
+import type { CuentaBancariaEmpresa } from '@/lib/services/datosBancariosService';
 import { GobeePublicFooter } from './GobeePublicNavbar';
 import { GobeePassengerTopBar } from './GobeePassengerTopBar';
 
@@ -129,6 +130,9 @@ export default function GobeePassengerWalletHub({
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [referrals, setReferrals] = useState<ReferralRow[]>([]);
   const [trips, setTrips] = useState<TripRow[]>([]);
+  const [adminBankAccounts, setAdminBankAccounts] = useState<CuentaBancariaEmpresa[]>([]);
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>('');
+  const [copiedBankNum, setCopiedBankNum] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Historial tabs & filters
@@ -178,6 +182,11 @@ export default function GobeePassengerWalletHub({
         setLedger(data.ledger || []);
         setReferrals(data.referrals || []);
         setTrips(data.trips || []);
+        if (Array.isArray(data.bank_accounts) && data.bank_accounts.length > 0) {
+          setAdminBankAccounts(data.bank_accounts);
+          setSelectedBankAccountId((prev) => prev || data.bank_accounts[0].id);
+          setBankName((prev) => prev || data.bank_accounts[0].banco);
+        }
       }
     } catch {
       setBanner({ type: 'error', text: 'No se pudo cargar tu billetera GoBee.' });
@@ -894,6 +903,33 @@ export default function GobeePassengerWalletHub({
                   })}
                 </div>
 
+                {/* Monto personalizado >= $1.00 USD */}
+                <div className="rounded-2xl bg-[#F4F4F5] border border-black/10 p-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-black text-[#09090B]">Otro monto personalizado</div>
+                    <div className="text-[11px] text-[#52525B]">Ingresa cualquier valor desde $1.00 USD</div>
+                  </div>
+                  <div className="flex items-center bg-white border border-zinc-300 rounded-xl px-3 min-h-[44px] w-32">
+                    <span className="font-mono font-black text-zinc-500 mr-1">$</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.50"
+                      value={rechargeAmount}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (Number.isFinite(val)) setRechargeAmount(val);
+                      }}
+                      onBlur={() => {
+                        if (!Number.isFinite(rechargeAmount) || rechargeAmount < 1) {
+                          setRechargeAmount(1);
+                        }
+                      }}
+                      className="w-full font-mono font-black text-sm text-[#09090B] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-2">
                   <div className="text-xs font-black uppercase text-[#52525B]">Método de Pago</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -925,70 +961,142 @@ export default function GobeePassengerWalletHub({
 
                 <button
                   type="button"
+                  disabled={!Number.isFinite(rechargeAmount) || rechargeAmount < 1}
                   onClick={() => setRechargeStep(2)}
-                  className="w-full min-h-[50px] rounded-full bg-[#111827] hover:bg-zinc-800 text-white font-black text-sm cursor-pointer"
+                  className="w-full min-h-[50px] rounded-full bg-[#111827] hover:bg-zinc-800 disabled:opacity-50 text-white font-black text-sm cursor-pointer"
                 >
-                  Continuar con ${rechargeAmount}.00 USD
+                  Continuar con ${Number(rechargeAmount || 0).toFixed(2)} USD
                 </button>
               </div>
             ) : (
               <div className="space-y-4">
-                {rechargeMethod === 'bank' ? (
-                  <>
-                    <div className="rounded-2xl bg-[#F4F4F5] p-4 text-xs space-y-1">
-                      <div className="font-black text-[#09090B]">Transferencia / Depósito GRUPO SARA</div>
-                      <div>Banco Pichincha · Cta. Corriente · Titular: GRUPO SARA S.A.S.</div>
-                      <div>Monto exacto: <strong className="font-mono">${rechargeAmount}.00 USD</strong></div>
-                    </div>
-                    <input
-                      type="text"
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      placeholder="Banco de origen"
-                      className="w-full min-h-[46px] px-4 rounded-xl border border-zinc-300 text-sm"
-                    />
-                    <input
-                      type="text"
-                      value={bankRef}
-                      onChange={(e) => setBankRef(e.target.value)}
-                      placeholder="Número de comprobante / referencia"
-                      className="w-full min-h-[46px] px-4 rounded-xl border border-zinc-300 text-sm"
-                    />
-                    <label className="flex items-center gap-2 min-h-[46px] px-4 rounded-xl border border-dashed border-zinc-400 text-xs font-bold text-[#52525B] cursor-pointer">
-                      <Upload className="w-4 h-4" />
-                      <span>{bankReceiptName || 'Adjuntar foto/PDF del comprobante'}</span>
-                      <input
-                        type="file"
-                        accept="image/*,.pdf"
-                        className="hidden"
-                        onChange={(e) => setBankReceiptName(e.target.files?.[0]?.name || '')}
-                      />
-                    </label>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRechargeStep(1)}
-                        className="flex-1 min-h-[48px] rounded-full bg-[#F4F4F5] font-bold text-sm cursor-pointer"
-                      >
-                        Atrás
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submittingRecharge || !bankRef.trim()}
-                        onClick={handleSubmitBankReceipt}
-                        className="flex-1 min-h-[48px] rounded-full bg-[#FDBE3B] text-[#111827] font-black text-sm disabled:opacity-50 cursor-pointer"
-                      >
-                        {submittingRecharge ? 'Enviando...' : 'Enviar Comprobante'}
-                      </button>
-                    </div>
-                  </>
+                {rechargeMethod === 'bank' || rechargeMethod === 'deuna' ? (
+                  (() => {
+                    const activeAcc =
+                      adminBankAccounts.find((c) => c.id === selectedBankAccountId) ||
+                      (rechargeMethod === 'deuna'
+                        ? adminBankAccounts.find((c) => Boolean(c.qrUrl)) || adminBankAccounts[0]
+                        : adminBankAccounts[0]);
+                    return (
+                      <>
+                        {adminBankAccounts.length > 1 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {adminBankAccounts.map((acc) => (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedBankAccountId(acc.id);
+                                  setBankName(acc.banco);
+                                }}
+                                className={`min-h-[38px] px-3 rounded-xl text-xs font-black border cursor-pointer ${
+                                  activeAcc?.id === acc.id
+                                    ? 'bg-[#FDBE3B] text-[#111827] border-[#D97706]'
+                                    : 'bg-[#F4F4F5] text-[#09090B] border-zinc-200'
+                                }`}
+                              >
+                                {acc.banco} {acc.qrUrl ? '· QR' : ''}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="rounded-2xl bg-[#F4F4F5] border border-black/10 p-4 space-y-3">
+                          {activeAcc?.qrUrl && (
+                            <div className="flex flex-col items-center gap-1.5">
+                              <div className="bg-white p-2.5 rounded-2xl border border-zinc-200 shadow-xs">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={activeAcc.qrUrl}
+                                  alt={`QR Oficial ${activeAcc.banco}`}
+                                  className="w-40 h-40 object-contain"
+                                />
+                              </div>
+                              <span className="text-[11px] font-black text-emerald-700">
+                                Escanea el Código QR Oficial ({activeAcc.banco})
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="text-xs space-y-1 text-[#09090B]">
+                            <div className="flex items-center justify-between gap-2">
+                              <strong>
+                                {activeAcc?.banco || 'Banco Pichincha'} · Cta. {activeAcc?.tipoCuenta || 'Ahorros'}
+                              </strong>
+                              {activeAcc?.numeroCuenta && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(activeAcc.numeroCuenta);
+                                    setCopiedBankNum(true);
+                                    setTimeout(() => setCopiedBankNum(false), 1800);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-white border border-zinc-300 font-mono font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  {copiedBankNum ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                  <span>{copiedBankNum ? 'Copiado' : activeAcc.numeroCuenta}</span>
+                                </button>
+                              )}
+                            </div>
+                            <div>
+                              Titular: <strong>{activeAcc?.beneficiario || 'SARA CONSTRUCTORA CIA. LTDA.'}</strong> · RUC:{' '}
+                              <span className="font-mono">{activeAcc?.cedulaRuc || '1102978630'}</span>
+                            </div>
+                            <div>
+                              Monto exacto:{' '}
+                              <strong className="font-mono text-sm">
+                                ${Number(rechargeAmount || 0).toFixed(2)} USD
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={bankRef}
+                          onChange={(e) => setBankRef(e.target.value)}
+                          placeholder="Número de comprobante / referencia de pago"
+                          className="w-full min-h-[46px] px-4 rounded-xl border border-zinc-300 font-mono text-sm"
+                        />
+                        <label className="flex items-center gap-2 min-h-[44px] px-4 rounded-xl border border-dashed border-zinc-400 text-xs font-bold text-[#52525B] cursor-pointer">
+                          <Upload className="w-4 h-4" />
+                          <span>{bankReceiptName || 'Adjuntar captura/PDF del comprobante (opcional)'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(e) => setBankReceiptName(e.target.files?.[0]?.name || '')}
+                          />
+                        </label>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setRechargeStep(1)}
+                            className="flex-1 min-h-[48px] rounded-full bg-[#F4F4F5] font-bold text-sm cursor-pointer"
+                          >
+                            Atrás
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submittingRecharge || bankRef.trim().length < 4}
+                            onClick={handleSubmitBankReceipt}
+                            className="flex-1 min-h-[48px] rounded-full bg-[#FDBE3B] text-[#111827] font-black text-sm disabled:opacity-50 cursor-pointer"
+                          >
+                            {submittingRecharge ? 'Validando...' : 'Validar y Acreditar'}
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()
                 ) : (
                   <div className="space-y-4">
                     <div className="rounded-2xl bg-[#111827] text-white p-5 space-y-2 text-center">
                       <div className="text-xs font-bold text-[#FDBE3B] uppercase">
-                        {rechargeMethod === 'deuna' ? 'Pago Instantáneo QR Deuna!' : 'Pasarela Segura PCI-DSS SAQ-A'}
+                        Pasarela Segura PCI-DSS SAQ-A (Kushki / PayPhone)
                       </div>
-                      <div className="font-mono text-3xl font-black">${rechargeAmount}.00 USD</div>
+                      <div className="font-mono text-3xl font-black">
+                        ${Number(rechargeAmount || 0).toFixed(2)} USD
+                      </div>
                       <p className="text-xs text-zinc-300">
                         Al confirmar tu pago, el webhook verificado con HMAC-SHA256 acreditará tu recarga y bonos de forma atómica e instantánea.
                       </p>
@@ -1007,9 +1115,7 @@ export default function GobeePassengerWalletHub({
                           setRechargeModalOpen(false);
                           setBanner({
                             type: 'success',
-                            text: `Orden de recarga por $${rechargeAmount}.00 USD iniciada vía ${
-                              rechargeMethod === 'deuna' ? 'Deuna! QR' : 'Kushki / PayPhone'
-                            }.`,
+                            text: `Orden de recarga por $${Number(rechargeAmount || 0).toFixed(2)} USD iniciada vía Kushki / PayPhone.`,
                           });
                         }}
                         className="flex-1 min-h-[48px] rounded-full bg-[#FDBE3B] text-[#111827] font-black text-sm cursor-pointer"

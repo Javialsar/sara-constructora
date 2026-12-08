@@ -541,6 +541,9 @@ export async function dispatchSosAlertAction(payload: SosAlertPayload): Promise<
       id: alertId,
       user_id: authUser?.id || null,
       role: normalizedRole,
+      driver_name: whoName,
+      plate: payload.plate || '',
+      flete_id: payload.fleteId || 'SOS-GENERAL',
       lat: payload.lat,
       lng: payload.lng,
       status: 'activa',
@@ -548,6 +551,7 @@ export async function dispatchSosAlertAction(payload: SosAlertPayload): Promise<
       trail: [[payload.lat, payload.lng]],
       created_at: nowIso,
       updated_at: nowIso,
+      deactivated_at: null,
     };
 
     await supabase
@@ -567,6 +571,56 @@ export async function dispatchSosAlertAction(payload: SosAlertPayload): Promise<
   } catch (err: any) {
     console.error('[SOS DISPATCH ERROR]:', err);
     return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Registra en base de datos la desactivación de la alerta SOS por parte del pasajero o conductor
+ * manteniendo constancia histórica completa (fecha/hora activación y desactivación).
+ */
+export async function deactivateSosAlertAction(alertId: string): Promise<{ success: boolean }> {
+  try {
+    if (!alertId || alertId.startsWith('SOS-LOCAL-')) return { success: true };
+    const supabase = await createSupabaseAdminClient();
+    const nowIso = new Date().toISOString();
+
+    await supabase
+      .from('fletes_sos_alerts')
+      .update({ status: 'FALSE_ALARM', resolved_at: nowIso })
+      .eq('id', alertId)
+      .then(() => {}, () => {});
+
+    await supabase
+      .from('fletes_alertas_sos')
+      .update({ estado: 'DESACTIVADA_USUARIO' })
+      .eq('id', alertId)
+      .then(() => {}, () => {});
+
+    const { data: globalRow } = await supabase
+      .from('parametros_globales')
+      .select('indirectos_default')
+      .eq('id', 1)
+      .maybeSingle();
+
+    const rawIndirectos = ((globalRow?.indirectos_default as Record<string, unknown>) || {}) as Record<
+      string,
+      unknown
+    >;
+    if (Array.isArray(rawIndirectos.gobee_sos_live_alerts)) {
+      const updated = (rawIndirectos.gobee_sos_live_alerts as Array<Record<string, unknown>>).map((it) =>
+        String(it.id) === alertId
+          ? { ...it, status: 'desactivada_usuario', deactivated_at: nowIso, updated_at: nowIso }
+          : it
+      );
+      await supabase
+        .from('parametros_globales')
+        .update({ indirectos_default: { ...rawIndirectos, gobee_sos_live_alerts: updated } })
+        .eq('id', 1);
+    }
+
+    return { success: true };
+  } catch {
+    return { success: false };
   }
 }
 

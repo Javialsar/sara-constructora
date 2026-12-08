@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { GobeeBrandBadge } from './GobeeBrandBadge';
 import { WelcomeVoiceGreeting } from './WelcomeVoiceGreeting';
+import { createClient } from '@/lib/supabase/client';
 
 export interface GobeePassengerTopBarProps {
   userName?: string | null;
@@ -38,9 +39,44 @@ export function GobeePassengerTopBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [rechargeBalance, setRechargeBalance] = useState<number>(0);
   const [promoBalance, setPromoBalance] = useState<number>(0);
+  const [resolvedName, setResolvedName] = useState<string>(userName || '');
+  const [resolvedAuth, setResolvedAuth] = useState<boolean>(isAuthenticated);
+
+  useEffect(() => {
+    if (userName) setResolvedName(userName);
+    if (isAuthenticated) setResolvedAuth(true);
+  }, [userName, isAuthenticated]);
+
+  // Hidratar nombre y apellido real del pasajero directamente desde Supabase Auth si el prop aún no llegó
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+    const hydrateFromUser = (u: { email?: string; user_metadata?: Record<string, unknown> } | null) => {
+      if (!active || !u) return;
+      const meta = u.user_metadata || {};
+      const fullName =
+        String(meta.full_name || '').trim() ||
+        [meta.nombre, meta.apellido].filter(Boolean).join(' ').trim() ||
+        (u.email ? u.email.split('@')[0] : '');
+      if (fullName) setResolvedName(fullName);
+      setResolvedAuth(true);
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session?.user) {
+        hydrateFromUser(data.session.user);
+      } else {
+        supabase.auth.getUser().then(({ data: uData }) => hydrateFromUser(uData?.user ?? null)).catch(() => {});
+      }
+    }).catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadBalances = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!resolvedAuth) return;
     try {
       const res = await fetch('/api/gobee/wallet', { cache: 'no-store' });
       const data = await res.json().catch(() => null);
@@ -51,7 +87,7 @@ export function GobeePassengerTopBar({
     } catch {
       // Silencioso offline
     }
-  }, [isAuthenticated]);
+  }, [resolvedAuth]);
 
   useEffect(() => {
     void loadBalances();
@@ -65,8 +101,8 @@ export function GobeePassengerTopBar({
 
   return (
     <>
-      {/* BARRA SUPERIOR FIJA (SIEMPRE VISIBLE EN MAPA Y BILLETERA) */}
-      <header className="h-14 sticky top-0 inset-x-0 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/90 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-40 shrink-0">
+      {/* BARRA SUPERIOR FIJA (SIEMPRE VISIBLE EN MAPA Y BILLETERA · POR ENCIMA DE SOS) */}
+      <header className="h-14 sticky top-0 inset-x-0 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/90 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-[70] shrink-0">
         {/* Izquierda: Menú Hamburguesa Independiente + Logo GoBee Cliente */}
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -89,7 +125,7 @@ export function GobeePassengerTopBar({
 
         {/* Derecha: Pastilla de Saldo SIEMPRE VISIBLE + Salir */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isAuthenticated ? (
+          {resolvedAuth ? (
             onOpenQuickWallet && activeRoute === 'map' ? (
               <button
                 type="button"
@@ -141,10 +177,10 @@ export function GobeePassengerTopBar({
         </div>
       </header>
 
-      {/* DRAWER IZQUIERDO DEBAJO DE LA BARRA FIJA (top-14: NUNCA TAPA EL SALDO) */}
+      {/* DRAWER IZQUIERDO DEBAJO DE LA BARRA FIJA (top-14, z-[60] por encima del botón SOS) */}
       {menuOpen && (
         <div
-          className="fixed top-14 inset-x-0 bottom-0 z-30 bg-black/65 backdrop-blur-xs flex justify-start"
+          className="fixed top-14 inset-x-0 bottom-0 z-[60] bg-black/65 backdrop-blur-xs flex justify-start"
           onClick={() => setMenuOpen(false)}
         >
           <aside
@@ -156,19 +192,19 @@ export function GobeePassengerTopBar({
               <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-full bg-[#FDBE3B] text-[#111827] font-black text-sm flex items-center justify-center uppercase shrink-0">
-                    {(userName || 'G').charAt(0)}
+                    {(resolvedName || 'P').charAt(0)}
                   </span>
                   <div className="min-w-0">
                     <div className="text-[10px] font-black uppercase tracking-wider text-[#FDBE3B]">
                       Pasajero GoBee
                     </div>
                     <div className="text-sm font-black text-white truncate">
-                      {userName || 'Invitado GoBee'}
+                      {resolvedName || 'Pasajero GoBee'}
                     </div>
                   </div>
                 </div>
 
-                {isAuthenticated && (
+                {resolvedAuth && (
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-xl bg-[#FDBE3B] text-[#111827] p-2.5">
                       <div className="text-[9px] font-black uppercase">Recargado</div>

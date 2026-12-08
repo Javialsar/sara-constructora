@@ -29,7 +29,7 @@ export async function GET() {
     // Asegurar que la billetera exista
     await admin.rpc('fn_ensure_wallet', { p_user_id: user.id });
 
-    const [walletRes, rulesRes, ledgerRes, referralsRes, tripsRes] = await Promise.all([
+    const [walletRes, rulesRes, ledgerRes, referralsRes, tripsRes, globalParamsRes] = await Promise.all([
       admin.from('wallets').select('*').eq('user_id', user.id).single(),
       admin.from('promo_rules_config').select('*').eq('id', 1).single(),
       admin
@@ -52,7 +52,14 @@ export async function GET() {
         .eq('passenger_id', user.id)
         .order('created_at', { ascending: false })
         .limit(50),
+      admin.from('parametros_globales').select('indirectos_default').eq('id', 1).maybeSingle(),
     ]);
+
+    const rawParams = (globalParamsRes.data?.indirectos_default as Record<string, unknown>) || {};
+    const bankAccounts =
+      Array.isArray(rawParams.cuentas_bancarias) && rawParams.cuentas_bancarias.length > 0
+        ? (rawParams.cuentas_bancarias as CuentaBancariaEmpresa[]).filter((c) => c.activa !== false)
+        : DEFAULT_CUENTAS_BANCARIAS;
 
     const wallet = walletRes.data || {
       user_id: user.id,
@@ -96,6 +103,7 @@ export async function GET() {
       ledger: ledgerRes.data || [],
       referrals: referralsRes.data || [],
       trips: tripsRes.data || [],
+      bank_accounts: bankAccounts,
     });
   } catch (err) {
     return NextResponse.json(
@@ -140,9 +148,9 @@ export async function POST(req: NextRequest) {
       const cleanRefKey = referenceNumber.toUpperCase();
       const receiptPath = String(body.receipt_path || '').trim() || `${user.id}/${Date.now()}-${cleanRefKey}.txt`;
 
-      if (amountUsd < 5 || !bankName || referenceNumber.length < 4) {
+      if (!Number.isFinite(amountUsd) || amountUsd < 1 || !bankName || referenceNumber.length < 4) {
         return NextResponse.json(
-          { success: false, error: 'Complete monto (>= $5), banco y número de comprobante (mínimo 4 caracteres).' },
+          { success: false, error: 'Complete monto (>= $1.00 USD), banco y número de comprobante (mínimo 4 caracteres).' },
           { status: 400 }
         );
       }

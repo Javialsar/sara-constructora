@@ -743,6 +743,17 @@ export default function GlobalMap() {
           });
           setFocusTarget({ lat, lng, zoom: 17, ts: Date.now() });
         })
+        .on('broadcast', { event: 'sos_cancel' }, ({ payload }) => {
+          const p = (payload || {}) as Record<string, unknown>;
+          const id = String(p.id || '');
+          if (id) {
+            setSosAlerts((prev) =>
+              prev.map((a) => (a.id === id ? { ...a, status: 'desactivada_usuario' } : a))
+            );
+            if (selectedSosId === id) setSelectedSosId(null);
+          }
+          void fetchSosState();
+        })
         .subscribe();
 
       channelCleanup = () => {

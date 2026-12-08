@@ -15,7 +15,7 @@ import {
   BellOff,
 } from 'lucide-react';
 import { SaraFletesRealtimeService, SOSAlertData } from '@/lib/services/saraFletesRealtimeService';
-import { dispatchSosAlertAction } from '@/app/actions/saraFletesWalletActions';
+import { dispatchSosAlertAction, deactivateSosAlertAction } from '@/app/actions/saraFletesWalletActions';
 import { getStoredTrustedContacts, TrustedContact } from './SaraSafetyCenterModal';
 import { createClient } from '@/lib/supabase/client';
 
@@ -346,12 +346,30 @@ export function SaraFloatingSosButton({
   };
 
   const cancelSos = () => {
+    const serverId = activeServerAlertIdRef.current;
     SaraFletesRealtimeService.cancelSos(plate, fleteId);
     setSosActive(false);
     setActiveAlertData(null);
     setSilentMode(false);
     stopSiren();
     stopEmergencyAudio();
+
+    if (serverId) {
+      void deactivateSosAlertAction(serverId);
+      const supabase = createClient();
+      const ch = supabase.channel('gobee:sos-live');
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void ch.send({
+            type: 'broadcast',
+            event: 'sos_cancel',
+            payload: { id: serverId, deactivated_at: new Date().toISOString() },
+          });
+          setTimeout(() => void supabase.removeChannel(ch), 1200);
+        }
+      });
+      activeServerAlertIdRef.current = null;
+    }
   };
 
   const toggleSilentMode = () => {
