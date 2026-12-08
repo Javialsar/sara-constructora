@@ -70,7 +70,7 @@ export function SaraDriverRatingModal({
 
   const paymentDispatchedRef = useRef(false);
 
-  // Reiniciar el asistente cada vez que se abre un nuevo viaje por pagar y consultar saldo GoBee
+  // Reiniciar el asistente cada vez que se abre un nuevo viaje por pagar y consultar saldo real GoBee
   useEffect(() => {
     if (isOpen && driverToRate) {
       setStep(paymentDetails ? 'calificacion' : 'pago');
@@ -79,18 +79,52 @@ export function SaraDriverRatingModal({
       setRatingComment('');
       setWalletError(null);
       setWalletRef(null);
+      setWalletPaying(false);
       paymentDispatchedRef.current = false;
 
-      getClientGobeeWalletAction()
-        .then((w) => {
-          setWalletAuth(w.authenticated);
-          setWalletTotalUSD(w.totalDisponibleUSD);
-          setWalletBonoUSD(w.saldoBonoUSD);
-          if (w.authenticated && w.totalDisponibleUSD >= driverToRate.price) {
-            setPaymentMethod('billetera');
+      fetch('/api/gobee/wallet', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then(
+          (
+            data: {
+              success?: boolean;
+              wallet?: { passenger_recharge_balance?: number; passenger_promo_balance?: number };
+            } | null
+          ) => {
+            if (data?.success && data.wallet) {
+              const rec = Number(data.wallet.passenger_recharge_balance || 0);
+              const promo = Number(data.wallet.passenger_promo_balance || 0);
+              const total = Number((rec + promo).toFixed(2));
+              setWalletAuth(true);
+              setWalletTotalUSD(total);
+              setWalletBonoUSD(promo);
+              if (total >= driverToRate.price) {
+                setPaymentMethod('billetera');
+              }
+              return;
+            }
+            return getClientGobeeWalletAction().then((w) => {
+              setWalletAuth(w.authenticated);
+              setWalletTotalUSD(w.totalDisponibleUSD);
+              setWalletBonoUSD(w.saldoBonoUSD);
+              if (w.authenticated && w.totalDisponibleUSD >= driverToRate.price) {
+                setPaymentMethod('billetera');
+              }
+            });
           }
-        })
-        .catch(() => {});
+        )
+        .catch(() => {
+          getClientGobeeWalletAction()
+            .then((w) => {
+              setWalletAuth(w.authenticated);
+              setWalletTotalUSD(w.totalDisponibleUSD);
+              setWalletBonoUSD(w.saldoBonoUSD);
+              if (w.authenticated && w.totalDisponibleUSD >= driverToRate.price) {
+                setPaymentMethod('billetera');
+              }
+            })
+            .catch(() => {});
+        });
     }
   }, [isOpen, driverToRate?.fleteId]);
 
@@ -157,24 +191,69 @@ export function SaraDriverRatingModal({
 
     if (paymentMethod === 'billetera') {
       setWalletPaying(true);
-      const res = await payTripWithGobeeWalletAction({
-        fleteId: driverToRate.fleteId,
-        amountUSD: driverToRate.price,
-        driverPlate: driverToRate.plate,
-        driverName: driverToRate.driverName,
-      });
-      setWalletPaying(false);
+      try {
+        const apiRes = await fetch('/api/gobee/wallet/pay-trip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fleteId: driverToRate.fleteId,
+            codigoAcceso: driverToRate.codigoAcceso || undefined,
+            amountUSD: driverToRate.price,
+            driverPlate: driverToRate.plate,
+            driverName: driverToRate.driverName,
+          }),
+        });
+        const apiData = (await apiRes.json().catch(() => null)) as {
+          success?: boolean;
+          reference?: string;
+          nuevoSaldoClienteTotalUSD?: number;
+          saldoBonoUSD?: number;
+          error?: string;
+        } | null;
 
-      if (!res.success) {
-        setWalletError(res.error || 'No se pudo completar el pago con Billetera GoBee.');
+        if (!apiRes.ok || !apiData?.success) {
+          // Fallback a Server Action solo si la API no devolvió error de negocio (ej. saldo insuficiente o 401)
+          if (apiRes.status === 400 || apiRes.status === 401 || apiRes.status === 404) {
+            setWalletError(apiData?.error || 'No se pudo completar el pago con Billetera GoBee.');
+            return;
+          }
+          const fallback = await payTripWithGobeeWalletAction({
+            fleteId: driverToRate.fleteId,
+            amountUSD: driverToRate.price,
+            driverPlate: driverToRate.plate,
+            driverName: driverToRate.driverName,
+          });
+          if (!fallback.success) {
+            setWalletError(fallback.error || 'No se pudo completar el pago con Billetera GoBee.');
+            return;
+          }
+          setWalletRef(fallback.reference);
+          setWalletTotalUSD(fallback.nuevoSaldoClienteTotalUSD);
+          dispatchPaymentToDriver('billetera', false);
+          setStep('calificacion');
+          return;
+        }
+
+        setWalletRef(apiData.reference || 'GBW-OK');
+        if (typeof apiData.nuevoSaldoClienteTotalUSD === 'number') {
+          setWalletTotalUSD(apiData.nuevoSaldoClienteTotalUSD);
+        }
+        if (typeof apiData.saldoBonoUSD === 'number') {
+          setWalletBonoUSD(apiData.saldoBonoUSD);
+        }
+        dispatchPaymentToDriver('billetera', false);
+        setStep('calificacion');
         return;
+      } catch (err) {
+        setWalletError(
+          err instanceof Error
+            ? err.message
+            : 'Error de conexión al debitar Billetera GoBee. Intenta nuevamente.'
+        );
+        return;
+      } finally {
+        setWalletPaying(false);
       }
-
-      setWalletRef(res.reference);
-      setWalletTotalUSD(res.nuevoSaldoClienteTotalUSD);
-      dispatchPaymentToDriver('billetera', false);
-      setStep('calificacion');
-      return;
     }
 
     if (paymentMethod === 'efectivo') {

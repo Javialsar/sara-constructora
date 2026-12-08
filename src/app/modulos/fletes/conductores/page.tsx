@@ -551,28 +551,71 @@ export default function MiPerfilFletes() {
   const [alarmUnlocked, setAlarmUnlocked] = useState<boolean>(false);
   const dismissedRequestIdsRef = useRef<Set<string>>(new Set());
 
-  const speakIncomingTripAlert = (destinoText?: string) => {
+  const formatAddressForSpeech = (raw?: string): string => {
+    if (!raw) return '';
+    const cleaned = raw
+      .replace(/\b\d{5,6}\b/g, '')
+      .replace(/,?\s*(Cant[oó]n\s+[^,]+|Provincia\s+de\s+[^,]+|Ecuador)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const parts = cleaned
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    return parts.slice(0, 2).join(', ').slice(0, 65);
+  };
+
+  const formatUsdForSpeech = (amount?: number): string => {
+    const val = Number(amount);
+    if (!Number.isFinite(val) || val <= 0) return '';
+    const dollars = Math.floor(val);
+    const cents = Math.round((val - dollars) * 100);
+    if (dollars === 0 && cents > 0) return `${cents} centavos`;
+    const dollarWord = dollars === 1 ? 'un dólar' : `${dollars} dólares`;
+    if (cents === 0) return dollarWord;
+    return `${dollarWord} con ${cents} centavos`;
+  };
+
+  const resolveServiceLabelForSpeech = (materialText?: string): string => {
+    const m = String(materialText || '').toLowerCase();
+    if (m.includes('mandadit') || m.includes('encomienda') || m.includes('delivery')) return 'mandadito';
+    if (m.includes('flete') || m.includes('carga') || m.includes('volqueta') || m.includes('mtop')) return 'flete';
+    return 'viaje';
+  };
+
+  const speakIncomingTripAlert = (
+    destinoText?: string,
+    valorUSD?: number,
+    materialText?: string
+  ) => {
     if (tripAcceptedRef.current) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (voiceMuted) return;
     const now = Date.now();
-    // Evitar solapamiento si la alarma se repite cada 3.5s: anunciar por voz cada 7s
-    if (now - lastVoiceAlertAtRef.current < 7000) return;
+    // Evitar solapamiento si la alarma se repite cada 3.5s: anunciar por voz cada 8s
+    if (now - lastVoiceAlertAtRef.current < 8000) return;
     lastVoiceAlertAtRef.current = now;
 
     try {
       const synth = window.speechSynthesis;
       if (synth.speaking || synth.pending) return;
-      if (synth.speaking) synth.cancel();
 
-      const text = destinoText
-        ? `Tienes una solicitud de viaje hacia ${destinoText}`
-        : 'Tienes una solicitud de viaje';
+      const serviceLabel = resolveServiceLabelForSpeech(materialText);
+      const cleanAddress = formatAddressForSpeech(destinoText);
+      const spokenPrice = formatUsdForSpeech(valorUSD);
+
+      let text = `Tienes una solicitud de ${serviceLabel}`;
+      if (cleanAddress) {
+        text += ` a la dirección ${cleanAddress}`;
+      }
+      if (spokenPrice) {
+        text += `, por el valor de ${spokenPrice}`;
+      }
 
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'es-EC';
-      utterance.rate = 1.02;
-      utterance.pitch = 1.05;
+      utterance.rate = 1.0;
+      utterance.pitch = 1.03;
       utterance.volume = 1.0;
 
       const voices = synth.getVoices();
@@ -622,8 +665,14 @@ export default function MiPerfilFletes() {
     return () => window.removeEventListener('pointerdown', onFirstGesture);
   }, []);
 
-  // Alarma sonora + voz de despacho real ("Tienes una solicitud de viaje" + 3 pulsos + vibración + notificación)
-  const playRadarAlertSound = (origenText?: string, destinoText?: string, forceVoice = false) => {
+  // Alarma sonora + voz de despacho real ("Tienes una solicitud de viaje a la dirección ..., por el valor de ...")
+  const playRadarAlertSound = (
+    origenText?: string,
+    destinoText?: string,
+    forceVoice = false,
+    valorUSD?: number,
+    materialText?: string
+  ) => {
     if (typeof window === 'undefined') return;
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -657,11 +706,13 @@ export default function MiPerfilFletes() {
       }
       // Reproducir voz en español justo después del tono de alerta
       setTimeout(() => {
-        speakIncomingTripAlert(destinoText);
+        speakIncomingTripAlert(destinoText, valorUSD, materialText);
       }, 320);
       if (origenText && 'Notification' in window && Notification.permission === 'granted') {
+        const priceSuffix =
+          typeof valorUSD === 'number' && valorUSD > 0 ? ` · $${valorUSD.toFixed(2)} USD` : '';
         new Notification('🚨 Tienes una solicitud de viaje · GoBee', {
-          body: `${origenText} ➔ ${destinoText || 'Destino'}`,
+          body: `${origenText} ➔ ${destinoText || 'Destino'}${priceSuffix}`,
         });
       }
     } catch {
@@ -689,7 +740,13 @@ export default function MiPerfilFletes() {
         stopRadarVoice();
         return;
       }
-      playRadarAlertSound();
+      playRadarAlertSound(
+        incomingRequest.origen,
+        incomingRequest.destino,
+        false,
+        incomingRequest.valorRef,
+        incomingRequest.material
+      );
     }, 3500);
     return () => {
       clearInterval(interval);
@@ -761,7 +818,8 @@ export default function MiPerfilFletes() {
         if (isNew) {
           setTripAccepted(false);
           setTripState('idle');
-          playRadarAlertSound(latest.origen, latest.destino);
+          const latestTarifa = Number(latest.tarifa_acordada || latest.tarifa || 0);
+          playRadarAlertSound(latest.origen, latest.destino, true, latestTarifa, latest.material);
           showToast(`🚨 ¡Nuevo pedido real recibido!: ${latest.origen} → ${latest.destino}`);
         }
       } catch {
@@ -869,7 +927,13 @@ export default function MiPerfilFletes() {
           if (isNewForDriver) {
             setTripAccepted(false);
             setTripState('idle');
-            playRadarAlertSound();
+            playRadarAlertSound(
+              evt.payload.origen,
+              evt.payload.destino,
+              true,
+              Number(evt.payload.tarifaOfertadaUSD || 0),
+              evt.payload.material
+            );
             showToast(`¡Nuevo pedido en radar [${targetConfig?.priority || 'ALTA'}]: ${evt.payload.origen} → ${evt.payload.destino}!`);
           }
         };
