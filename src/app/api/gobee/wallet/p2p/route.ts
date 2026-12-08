@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertNoPublicSecretLeaks } from '@/lib/env-check';
+import { parseP2pFeeConfig } from '@/app/api/admin/gobee/p2p-config/route';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -122,11 +123,44 @@ export async function POST(req: NextRequest) {
     }
 
     const receiverPhone = normalizeEcuadorPhone(String(body.receiver_phone || ''));
-    const amount = Number(body.amount_usd || 0);
+    const amount = Number(Number(body.amount_usd || 0).toFixed(2));
     const pin = String(body.pin || '').trim();
     const idempotencyKey =
       String(body.idempotency_key || '').trim() ||
       `p2p:${user.id}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`;
+
+    if (!Number.isFinite(amount) || amount < 0.5) {
+      return NextResponse.json(
+        { success: false, error: 'El monto mínimo de transferencia P2P es $0.50 USD.' },
+        { status: 400 }
+      );
+    }
+
+    // Leer configuración de comisión P2P configurada en /admin/fletes
+    const [{ data: globalRow }, { data: senderWallet }] = await Promise.all([
+      admin.from('parametros_globales').select('indirectos_default').eq('id', 1).maybeSingle(),
+      admin.from('wallets').select('passenger_recharge_balance').eq('user_id', user.id).maybeSingle(),
+    ]);
+
+    const rawIndirectos = ((globalRow?.indirectos_default as Record<string, unknown>) || {}) as Record<
+      string,
+      unknown
+    >;
+    const p2pCfg = parseP2pFeeConfig(rawIndirectos);
+    const appliedFeeUSD =
+      p2pCfg.freeBelowUSD > 0 && amount < p2pCfg.freeBelowUSD ? 0 : p2pCfg.feeUSD;
+    const totalRequiredUSD = Number((amount + appliedFeeUSD).toFixed(2));
+    const currentRechargeBalance = Number(senderWallet?.passenger_recharge_balance || 0);
+
+    if (currentRechargeBalance < totalRequiredUSD) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Saldo Recargado insuficiente. Necesitas $${totalRequiredUSD.toFixed(2)} USD ($${amount.toFixed(2)} + $${appliedFeeUSD.toFixed(2)} de comisión GoBee) y dispones de $${currentRechargeBalance.toFixed(2)} USD.`,
+        },
+        { status: 400 }
+      );
+    }
 
     const { data, error } = await admin.rpc('rpc_transfer_p2p_balance', {
       p_sender_id: user.id,
@@ -140,9 +174,59 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     }
 
+    // Cobrar la comisión de servicio P2P configurada al emisor y acreditarla a la tesorería GoBee
+    if (appliedFeeUSD > 0) {
+      const { data: postWallet } = await admin
+        .from('wallets')
+        .select('passenger_recharge_balance')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      const afterTransferBal = Number(postWallet?.passenger_recharge_balance ?? Math.max(0, currentRechargeBalance - amount));
+      const finalBal = Number(Math.max(0, afterTransferBal - appliedFeeUSD).toFixed(2));
+
+      await admin
+        .from('wallets')
+        .update({ passenger_recharge_balance: finalBal })
+        .eq('user_id', user.id);
+
+      await admin
+        .from('wallet_ledger')
+        .insert({
+          user_id: user.id,
+          tx_type: 'P2P_OUT',
+          pocket: 'PASSENGER_RECHARGE',
+          amount: -appliedFeeUSD,
+          balance_after: finalBal,
+          description: `Comisión servicio GoBee P2P (envío a ${receiverPhone})`,
+        })
+        .then(() => {}, () => {});
+
+      const existingLedger = (rawIndirectos.gobee_fintech_ledger as Record<string, unknown>) || {};
+      const nextTotalCommissions = Number(
+        (Number(existingLedger.totalEcosystemCommissionsUSD || 0) + appliedFeeUSD).toFixed(2)
+      );
+
+      await admin
+        .from('parametros_globales')
+        .update({
+          indirectos_default: {
+            ...rawIndirectos,
+            gobee_fintech_ledger: {
+              ...existingLedger,
+              totalEcosystemCommissionsUSD: nextTotalCommissions,
+            },
+          },
+        })
+        .eq('id', 1)
+        .then(() => {}, () => {});
+    }
+
     return NextResponse.json({
       success: true,
       transfer: data,
+      fee_usd: appliedFeeUSD,
+      total_debited_usd: totalRequiredUSD,
       idempotency_key: idempotencyKey,
     });
   } catch (err) {

@@ -56,6 +56,8 @@ interface PromoRules {
   cashback_spend_milestone: number;
   cashback_reward_pct: number;
   p2p_daily_limit: number;
+  p2p_fee_usd?: number;
+  p2p_free_below_usd?: number;
 }
 
 interface LedgerRow {
@@ -137,6 +139,8 @@ export default function GobeePassengerWalletHub({
     cashback_spend_milestone: 50.0,
     cashback_reward_pct: 5.0,
     p2p_daily_limit: 50.0,
+    p2p_fee_usd: 0.25,
+    p2p_free_below_usd: 0,
   });
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [referrals, setReferrals] = useState<ReferralRow[]>([]);
@@ -173,7 +177,13 @@ export default function GobeePassengerWalletHub({
   const [p2pPin, setP2pPin] = useState('');
   const [p2pRecipient, setP2pRecipient] = useState<{ masked_name: string; phone_e164: string } | null>(null);
   const [p2pBusy, setP2pBusy] = useState(false);
-  const [p2pReceipt, setP2pReceipt] = useState<{ amount: number; to: string; ref: string } | null>(null);
+  const [p2pReceipt, setP2pReceipt] = useState<{
+    amount: number;
+    fee: number;
+    totalDebited: number;
+    to: string;
+    ref: string;
+  } | null>(null);
   const [newPinMode, setNewPinMode] = useState(false);
   const [newPinValue, setNewPinValue] = useState('');
 
@@ -332,8 +342,12 @@ export default function GobeePassengerWalletHub({
       if (!data.success) {
         setBanner({ type: 'error', text: data.error || 'No se pudo completar la transferencia P2P.' });
       } else {
+        const feeCharged = Number(data.fee_usd ?? 0);
+        const totalDebited = Number(data.total_debited_usd ?? Number(p2pAmount) + feeCharged);
         setP2pReceipt({
           amount: Number(p2pAmount),
+          fee: feeCharged,
+          totalDebited,
           to: `${p2pRecipient.masked_name} (${p2pRecipient.phone_e164})`,
           ref: data.idempotency_key || 'P2P-OK',
         });
@@ -1242,7 +1256,16 @@ export default function GobeePassengerWalletHub({
                 <div className="font-display text-2xl font-black">¡Transferencia Exitosa!</div>
                 <div className="rounded-2xl bg-[#F4F4F5] p-4 text-sm space-y-1">
                   <div>
-                    Monto enviado: <strong className="font-mono">${p2pReceipt.amount.toFixed(2)} USD</strong>
+                    Monto recibido por tu amigo: <strong className="font-mono">${p2pReceipt.amount.toFixed(2)} USD</strong>
+                  </div>
+                  <div>
+                    Comisión servicio GoBee:{' '}
+                    <strong className="font-mono">
+                      {p2pReceipt.fee > 0 ? `$${p2pReceipt.fee.toFixed(2)} USD` : '$0.00 USD (Gratis)'}
+                    </strong>
+                  </div>
+                  <div>
+                    Total debitado: <strong className="font-mono">${p2pReceipt.totalDebited.toFixed(2)} USD</strong>
                   </div>
                   <div>
                     Receptor: <strong>{p2pReceipt.to}</strong>
@@ -1340,14 +1363,57 @@ export default function GobeePassengerWalletHub({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={p2pBusy || !p2pRecipient || p2pPin.length !== 4 || Number(p2pAmount) <= 0}
-                  onClick={handleSendP2P}
-                  className="w-full min-h-[50px] rounded-full bg-[#FDBE3B] hover:bg-[#D97706] text-[#111827] font-black text-sm disabled:opacity-50 cursor-pointer"
-                >
-                  {p2pBusy ? 'Procesando envío atómico...' : `Enviar $${Number(p2pAmount || 0).toFixed(2)} USD`}
-                </button>
+                {(() => {
+                  const amt = Math.max(0, Number(p2pAmount || 0));
+                  const freeBelow = Number(rules.p2p_free_below_usd || 0);
+                  const baseFee = Number(rules.p2p_fee_usd ?? 0.25);
+                  const fee = amt > 0 && freeBelow > 0 && amt < freeBelow ? 0 : amt > 0 ? baseFee : 0;
+                  const total = Number((amt + fee).toFixed(2));
+                  const insufficient = amt > 0 && total > (wallet?.passenger_recharge_balance ?? 0);
+
+                  return (
+                    <>
+                      <div className="rounded-2xl bg-[#FAFAFA] border border-zinc-200 p-3.5 text-xs space-y-1.5">
+                        <div className="flex justify-between text-[#52525B]">
+                          <span>Recibe tu amigo:</span>
+                          <span className="font-mono font-bold text-[#09090B]">${amt.toFixed(2)} USD</span>
+                        </div>
+                        <div className="flex justify-between text-[#52525B]">
+                          <span>Comisión servicio GoBee:</span>
+                          <span className="font-mono font-bold text-[#09090B]">
+                            {fee > 0 ? `$${fee.toFixed(2)} USD` : '$0.00 USD (Gratis)'}
+                          </span>
+                        </div>
+                        <div className="pt-1.5 border-t border-zinc-200 flex justify-between font-black text-sm text-[#09090B]">
+                          <span>Total a debitar:</span>
+                          <span className="font-mono">${total.toFixed(2)} USD</span>
+                        </div>
+                        {insufficient && (
+                          <p className="text-[11px] font-bold text-red-600 pt-1">
+                            Saldo Recargado insuficiente (disponible: ${(wallet?.passenger_recharge_balance ?? 0).toFixed(2)} USD).
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          p2pBusy ||
+                          !p2pRecipient ||
+                          p2pPin.length !== 4 ||
+                          amt < 0.5 ||
+                          insufficient
+                        }
+                        onClick={handleSendP2P}
+                        className="w-full min-h-[50px] rounded-full bg-[#FDBE3B] hover:bg-[#D97706] text-[#111827] font-black text-sm disabled:opacity-50 cursor-pointer"
+                      >
+                        {p2pBusy
+                          ? 'Procesando envío atómico...'
+                          : `Confirmar envío · Debitar $${total.toFixed(2)} USD`}
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

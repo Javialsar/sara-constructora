@@ -380,7 +380,7 @@ export function GobeePassengerTopBar({
                     <Send className="w-4 h-4 text-violet-400" /> Transferir Saldo a Amigo
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 text-[10px] font-black">
-                    P2P 0%
+                    P2P
                   </span>
                 </Link>
 

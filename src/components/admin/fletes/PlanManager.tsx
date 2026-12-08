@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Shield, Zap, CheckCircle, Save, Star, Plus, Trash2, Check, Clock, BellRing, Sparkles } from 'lucide-react';
+import { Settings, Shield, Zap, CheckCircle, Save, Star, Plus, Trash2, Check, Clock, BellRing, Sparkles, Send } from 'lucide-react';
 import { saveFletesPlanes } from '@/lib/fletes-data';
 import { SaraFletesRealtimeService, PlanConfigItem } from '@/lib/services/saraFletesRealtimeService';
 
@@ -12,6 +12,10 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
   const [plans, setPlans] = useState<PlanConfigUI[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [p2pFeeUSD, setP2pFeeUSD] = useState<string>('0.25');
+  const [p2pFreeBelowUSD, setP2pFreeBelowUSD] = useState<string>('0.00');
+  const [p2pDailyLimitUSD, setP2pDailyLimitUSD] = useState<string>('50.00');
+  const [savingP2p, setSavingP2p] = useState(false);
 
   const getIconAndColor = (id: string) => {
     if (id === 'vip') return { icon: <Star className="w-6 h-6 text-amber-500 fill-amber-500" />, color: 'border-amber-500' };
@@ -37,8 +41,47 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
       }
     });
 
+    // Cargar configuración en vivo de comisión P2P entre pasajeros
+    fetch('/api/admin/gobee/p2p-config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { config?: { feeUSD: number; freeBelowUSD: number; dailyLimitUSD: number } } | null) => {
+        if (!data?.config) return;
+        setP2pFeeUSD(Number(data.config.feeUSD).toFixed(2));
+        setP2pFreeBelowUSD(Number(data.config.freeBelowUSD).toFixed(2));
+        setP2pDailyLimitUSD(Number(data.config.dailyLimitUSD).toFixed(2));
+      })
+      .catch(() => {});
+
     return () => unsub();
   }, []);
+
+  const handleSaveP2pConfig = async () => {
+    setSavingP2p(true);
+    try {
+      const res = await fetch('/api/admin/gobee/p2p-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          feeUSD: Number(p2pFeeUSD) || 0,
+          freeBelowUSD: Number(p2pFreeBelowUSD) || 0,
+          dailyLimitUSD: Number(p2pDailyLimitUSD) || 50,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        const msg = `✅ Comisión P2P guardada: $${Number(data.config.feeUSD).toFixed(2)} USD por transferencia.`;
+        setToastMessage(msg);
+        onToast?.(msg);
+        setTimeout(() => setToastMessage(null), 3500);
+      } else {
+        const errMsg = `⚠️ ${data?.error || 'No se pudo guardar la comisión P2P.'}`;
+        setToastMessage(errMsg);
+        onToast?.(errMsg);
+      }
+    } finally {
+      setSavingP2p(false);
+    }
+  };
 
   const handleCommissionChange = (id: string, value: string) => {
     setPlans(plans.map(p => p.id === id ? { ...p, commissionRate: parseFloat(value) || 0 } : p));
@@ -258,6 +301,90 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
             </div>
           </div>
         ))}
+      </div>
+
+      {/* COMISIÓN CONFIGURABLE DE TRANSFERENCIAS P2P ENTRE PASAJEROS */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+              <Send className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-gray-900">
+                Comisión por Transferencia de Saldo entre Pasajeros (P2P)
+              </h3>
+              <p className="text-xs text-gray-500">
+                Se debita al emisor con desglose transparente antes del PIN y se acredita automáticamente a la tesorería GoBee.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={savingP2p}
+            onClick={() => void handleSaveP2pConfig()}
+            className="min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {savingP2p ? 'Guardando...' : 'Guardar Tarifa P2P'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Comisión por transferencia (USD)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="10"
+              step="0.05"
+              value={p2pFeeUSD}
+              onChange={(e) => setP2pFeeUSD(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono font-black text-base text-gray-900"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Ej: 0.25 cobra $0.25 USD por envío. Pon 0.00 para promociones sin costo.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Gratis en envíos menores a (USD)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="500"
+              step="0.50"
+              value={p2pFreeBelowUSD}
+              onChange={(e) => setP2pFreeBelowUSD(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono font-black text-base text-gray-900"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              0.00 = aplica siempre. Ej: 5.00 = envíos menores a $5.00 son gratis.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Límite diario P2P por pasajero (USD)
+            </label>
+            <input
+              type="number"
+              min="5"
+              max="1000"
+              step="5"
+              value={p2pDailyLimitUSD}
+              onChange={(e) => setP2pDailyLimitUSD(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono font-black text-base text-gray-900"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Tope diario preventivo contra fraude / UAFE.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

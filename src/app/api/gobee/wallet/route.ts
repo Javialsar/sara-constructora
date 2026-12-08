@@ -7,6 +7,7 @@ import {
   DEFAULT_CUENTAS_BANCARIAS,
   type CuentaBancariaEmpresa,
 } from '@/lib/services/datosBancariosService';
+import { parseP2pFeeConfig } from '@/app/api/admin/gobee/p2p-config/route';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -73,14 +74,20 @@ export async function GET() {
       has_transfer_pin: false,
     };
 
-    const rules = rulesRes.data || {
-      welcome_bonus_amount: 2.5,
-      first_recharge_bonus_pct: 20,
-      referral_reward_amount: 1.0,
-      referral_min_recharge: 5.0,
-      cashback_spend_milestone: 50.0,
-      cashback_reward_pct: 5.0,
-      p2p_daily_limit: 50.0,
+    const p2pFeeCfg = parseP2pFeeConfig(rawParams);
+    const rules = {
+      ...(rulesRes.data || {
+        welcome_bonus_amount: 2.5,
+        first_recharge_bonus_pct: 20,
+        referral_reward_amount: 1.0,
+        referral_min_recharge: 5.0,
+        cashback_spend_milestone: 50.0,
+        cashback_reward_pct: 5.0,
+        p2p_daily_limit: p2pFeeCfg.dailyLimitUSD,
+      }),
+      p2p_fee_usd: p2pFeeCfg.feeUSD,
+      p2p_free_below_usd: p2pFeeCfg.freeBelowUSD,
+      p2p_daily_limit: p2pFeeCfg.dailyLimitUSD,
     };
 
     return NextResponse.json({
