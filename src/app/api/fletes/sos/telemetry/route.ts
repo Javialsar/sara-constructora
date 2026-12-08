@@ -36,31 +36,64 @@ export async function POST(req: NextRequest) {
       const alertId = String(body.alert_id || '').trim();
 
       if (alertId && !alertId.startsWith('SOS-LOCAL-')) {
-        const { data: existingAlert } = await admin
-          .from('fletes_alertas_sos')
-          .select('id, detalles')
+        // 1. Actualizar fletes_sos_alerts (tabla real v2)
+        const { data: v2Alert } = await admin
+          .from('fletes_sos_alerts')
+          .select('id, details')
           .eq('id', alertId)
           .maybeSingle();
 
-        if (existingAlert) {
-          const prevDetalles = ((existingAlert.detalles as Record<string, unknown>) || {});
-          const prevTrail = Array.isArray(prevDetalles.trail)
-            ? (prevDetalles.trail as [number, number][])
+        if (v2Alert) {
+          const prevDetails = ((v2Alert.details as Record<string, unknown>) || {});
+          const prevTrail = Array.isArray(prevDetails.trail)
+            ? (prevDetails.trail as [number, number][])
             : [];
           const nextTrail = [...prevTrail, [lat, lng] as [number, number]].slice(-120);
-
           await admin
-            .from('fletes_alertas_sos')
+            .from('fletes_sos_alerts')
             .update({
-              latitud: lat,
-              longitud: lng,
-              detalles: {
-                ...prevDetalles,
-                trail: nextTrail,
-                last_ping_at: body.recorded_at || new Date().toISOString(),
-              },
+              lat,
+              lng,
+              location: `SRID=4326;POINT(${lng} ${lat})`,
+              details: { ...prevDetails, trail: nextTrail, last_ping_at: body.recorded_at || new Date().toISOString() },
             })
             .eq('id', alertId);
+        }
+
+        // 2. Actualizar parametros_globales.indirectos_default.gobee_sos_live_alerts (garantizado)
+        const { data: globalRow } = await admin
+          .from('parametros_globales')
+          .select('indirectos_default')
+          .eq('id', 1)
+          .maybeSingle();
+
+        const rawIndirectos = ((globalRow?.indirectos_default as Record<string, unknown>) || {}) as Record<
+          string,
+          unknown
+        >;
+        if (Array.isArray(rawIndirectos.gobee_sos_live_alerts)) {
+          const updatedList = (rawIndirectos.gobee_sos_live_alerts as Array<Record<string, unknown>>).map(
+            (item) => {
+              if (String(item.id) !== alertId) return item;
+              const prevTrail = Array.isArray(item.trail) ? (item.trail as [number, number][]) : [];
+              return {
+                ...item,
+                lat,
+                lng,
+                trail: [...prevTrail, [lat, lng] as [number, number]].slice(-120),
+                updated_at: body.recorded_at || new Date().toISOString(),
+              };
+            }
+          );
+          await admin
+            .from('parametros_globales')
+            .update({
+              indirectos_default: {
+                ...rawIndirectos,
+                gobee_sos_live_alerts: updatedList,
+              },
+            })
+            .eq('id', 1);
         }
       }
 

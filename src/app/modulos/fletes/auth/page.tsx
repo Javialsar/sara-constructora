@@ -299,7 +299,7 @@ function GobeeAuthForm() {
           const isFem = isLikelyFemaleName(firstName);
           const sal = getTimeSalutation();
           const splashPhrase = driverMode
-            ? `¡Hola, ${firstName}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
+            ? `¡${sal}, ${firstName}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
             : `¡${sal}, ${firstName}! ${isFem ? 'Bienvenida' : 'Bienvenido'} a GoBee, el mejor servicio de viajes. Siéntete ${isFem ? 'segura' : 'seguro'} en todo momento.`;
 
           speakGobeeText(splashPhrase, false);
@@ -568,10 +568,10 @@ function GobeeAuthForm() {
             {returningUserSplash.isDriver ? (
               <>
                 <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white">
-                  ¡Hola, <span className="text-[#FDBE3B]">{returningUserSplash.name}</span>!
+                  ¡{salutation}, <span className="text-[#FDBE3B]">{returningUserSplash.name}</span>!
                 </h1>
                 <p className="text-base font-extrabold text-[#FDBE3B]/95">
-                  Bienvenido a GoBee
+                  Bienvenido a GoBee Conductor
                 </p>
                 <p className="text-sm sm:text-base font-medium text-slate-200 leading-relaxed">
                   Hoy será nuestro mejor día. <span className="text-emerald-400 font-bold">¡Muchos éxitos en tu ruta!</span>
@@ -614,7 +614,7 @@ function GobeeAuthForm() {
               type="button"
               onClick={() => {
                 const phrase = returningUserSplash.isDriver
-                  ? `¡Hola, ${returningUserSplash.name}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
+                  ? `¡${salutation}, ${returningUserSplash.name}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
                   : `¡${salutation}, ${returningUserSplash.name}! ${female ? 'Bienvenida' : 'Bienvenido'} a GoBee, el mejor servicio de viajes. Siéntete ${female ? 'segura' : 'seguro'} en todo momento.`;
                 speakGobeeText(phrase, false);
               }}

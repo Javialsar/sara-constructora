@@ -5,15 +5,28 @@ import { Volume2, VolumeX } from 'lucide-react';
 
 export interface WelcomeVoiceGreetingProps {
   role: 'PASSENGER' | 'DRIVER';
+  userName?: string | null;
   isMuted?: boolean;
   onToggleMute?: (muted: boolean) => void;
   className?: string;
 }
 
-const GREETINGS: Record<'PASSENGER' | 'DRIVER', string> = {
-  PASSENGER: '¡Hola! Bienvenido a GoBee, el mejor servicio de viajes. Siéntete seguro.',
-  DRIVER: '¡Hola! Bienvenido a GoBee, hoy será nuestro mejor día, muchos éxitos.',
-};
+export function getSystemTimeSalutation(date: Date = new Date()): 'Buenos días' | 'Buenas tardes' | 'Buenas noches' {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return 'Buenos días';
+  if (hour >= 12 && hour < 19) return 'Buenas tardes';
+  return 'Buenas noches';
+}
+
+export function buildSystemTimeGreeting(role: 'PASSENGER' | 'DRIVER', userName?: string | null): string {
+  const salutation = getSystemTimeSalutation();
+  const firstName = String(userName || '').trim().split(/\s+/)[0] || '';
+  const namePart = firstName ? `, ${firstName}` : '';
+  if (role === 'DRIVER') {
+    return `¡${salutation}${namePart}! Bienvenido a GoBee, hoy será nuestro mejor día, muchos éxitos en tu ruta.`;
+  }
+  return `¡${salutation}${namePart}! Bienvenido a GoBee, el mejor servicio de viajes. Siéntete seguro en todo momento.`;
+}
 
 function selectBestSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   if (!voices || voices.length === 0) return null;
@@ -106,6 +119,7 @@ export function speakGobeeText(
 
 export function WelcomeVoiceGreeting({
   role,
+  userName,
   isMuted: controlledMuted,
   onToggleMute,
   className = '',
@@ -118,11 +132,13 @@ export function WelcomeVoiceGreeting({
     const storageKey = `gobee_welcome_spoken_${role}`;
     if (sessionStorage.getItem(storageKey) === '1') return;
 
+    const greetingText = buildSystemTimeGreeting(role, userName);
+
     // Si acaba de registrarse o iniciar sesión (?welcome=1), intentar reproducir saludo inmediatamente
     const params = new URLSearchParams(window.location.search);
     if (params.get('welcome') === '1' && !muted) {
       sessionStorage.setItem(storageKey, '1');
-      speakGobeeText(GREETINGS[role], false);
+      speakGobeeText(greetingText, false);
       return;
     }
 
@@ -130,7 +146,7 @@ export function WelcomeVoiceGreeting({
       if (sessionStorage.getItem(storageKey) === '1') return;
       sessionStorage.setItem(storageKey, '1');
       if (!muted) {
-        speakGobeeText(GREETINGS[role], false);
+        speakGobeeText(greetingText, false);
       }
       window.removeEventListener('pointerdown', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
@@ -143,7 +159,7 @@ export function WelcomeVoiceGreeting({
       window.removeEventListener('pointerdown', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
     };
-  }, [role, muted]);
+  }, [role, userName, muted]);
 
   const handleToggle = useCallback(() => {
     const next = !muted;

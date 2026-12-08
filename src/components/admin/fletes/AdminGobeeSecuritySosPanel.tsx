@@ -15,6 +15,7 @@ import {
   type AdminSosAlert,
   type UafeComplianceFlag,
 } from '@/app/actions/gobeeAdminPhase23Actions';
+import { createClient } from '@/lib/supabase/client';
 
 export default function AdminGobeeSecuritySosPanel({
   onToast,
@@ -30,28 +31,77 @@ export default function AdminGobeeSecuritySosPanel({
 
   const loadSecurity = useCallback(async () => {
     setLoading(true);
-    const res = await listSecuritySosAndUafeAction();
+    const [res, liveSosRes] = await Promise.all([
+      listSecuritySosAndUafeAction(),
+      fetch('/api/admin/gobee/sos', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]);
+
+    const mergedById = new Map<string, AdminSosAlert>();
+    if (Array.isArray(liveSosRes?.alerts)) {
+      for (const a of liveSosRes.alerts as Array<Record<string, unknown>>) {
+        mergedById.set(String(a.id), {
+          id: String(a.id),
+          user_id: a.user_id ? String(a.user_id) : null,
+          role: String(a.role || 'pasajero'),
+          lat: typeof a.lat === 'number' ? a.lat : null,
+          lng: typeof a.lng === 'number' ? a.lng : null,
+          status: String(a.status || 'activa'),
+          reason: a.reason ? String(a.reason) : 'Botón de pánico activado',
+          created_at: String(a.created_at || ''),
+        });
+      }
+    }
     if (res.success) {
-      setSosAlerts(res.sosAlerts);
+      for (const a of res.sosAlerts) {
+        if (!mergedById.has(a.id)) mergedById.set(a.id, a);
+      }
       setUafeFlags(res.uafeFlags);
       setAuditLogs(res.auditLogs);
     } else if (res.error) {
       onToast?.(res.error);
     }
+
+    setSosAlerts(
+      Array.from(mergedById.values()).sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      )
+    );
     setLoading(false);
   }, [onToast]);
 
   useEffect(() => {
-    loadSecurity();
+    void loadSecurity();
+    const supabase = createClient();
+    const ch = supabase
+      .channel('gobee:sos-live')
+      .on('broadcast', { event: 'sos_trigger' }, () => {
+        void loadSecurity();
+      })
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(ch);
+    };
   }, [loadSecurity]);
 
   const handleResolveSos = async (alertId: string) => {
-    const res = await resolveSosAlertAdminAction(alertId, 'Atendida desde Centro SOS Admin');
-    if (res.success) {
+    const [patchRes, actionRes] = await Promise.all([
+      fetch('/api/admin/gobee/sos', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertId, status: 'resuelta' }),
+      })
+        .then((r) => r.ok)
+        .catch(() => false),
+      resolveSosAlertAdminAction(alertId, 'Atendida desde Centro SOS Admin'),
+    ]);
+
+    if (patchRes || actionRes.success) {
       onToast?.('Alerta SOS marcada como resuelta y auditada');
-      loadSecurity();
+      void loadSecurity();
     } else {
-      onToast?.(res.error || 'Error resolviendo alerta SOS');
+      onToast?.(actionRes.error || 'Error resolviendo alerta SOS');
     }
   };
 

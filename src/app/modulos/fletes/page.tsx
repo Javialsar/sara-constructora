@@ -2201,6 +2201,35 @@ export default function SaraFletesEngine() {
         </div>
       </header>
 
+      {/* BARRA RÁPIDA VISIBLE DEL PASAJERO (Recargar · Promociones · Historial) */}
+      {authUser && (
+        <div className="bg-slate-950/95 border-b border-slate-800/80 px-3 py-1.5 flex items-center justify-between gap-2 z-20 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              href="/gobee/pasajero/billetera"
+              className="min-h-[34px] px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+            >
+              <span>+ Recargar</span>
+            </Link>
+            <Link
+              href="/gobee/pasajero/billetera"
+              className="min-h-[34px] px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
+            >
+              <span>Promociones</span>
+            </Link>
+            <Link
+              href="/gobee/pasajero/billetera"
+              className="min-h-[34px] px-3 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
+            >
+              <span>Historial</span>
+            </Link>
+          </div>
+          <span className="text-[11px] font-bold text-slate-400 truncate">
+            {authUser.name.split(' ')[0]}
+          </span>
+        </div>
+      )}
+
       {/* ÁREA MAP-AS-CANVAS (100% VIEWPORT DINÁMICO CON CONTROLES FLOTANTES) */}
       <div className="relative flex-1 min-h-0 w-full overflow-hidden">
         

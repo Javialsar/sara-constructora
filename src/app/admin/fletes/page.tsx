@@ -164,6 +164,13 @@ export default function AdminFletes() {
     }
   }, []);
 
+  // Recargar Recargas IA automáticamente cada vez que el admin abre la pestaña 'recargas'
+  useEffect(() => {
+    if (activeTab === 'recargas') {
+      void loadAutonomousRecharges();
+    }
+  }, [activeTab, loadAutonomousRecharges]);
+
   // Sincronización en Tiempo Real de Recargas IA (Conductores + Pasajeros) en /admin/fletes
   useEffect(() => {
     const client = createClient();

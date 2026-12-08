@@ -45,10 +45,11 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const alertId = searchParams.get('alertId')?.trim() || '';
 
-    const [rideSosRes, legacySosRes, altSosRes] = await Promise.all([
+    const [rideSosRes, legacySosRes, altSosRes, globalParamsRes] = await Promise.all([
       admin.from('sos_alerts').select('*').order('created_at', { ascending: false }).limit(30),
       admin.from('fletes_sos_alerts').select('*').order('created_at', { ascending: false }).limit(30),
       admin.from('fletes_alertas_sos').select('*').order('created_at', { ascending: false }).limit(30),
+      admin.from('parametros_globales').select('indirectos_default').eq('id', 1).maybeSingle(),
     ]);
 
     const normalizedAlerts: Array<{
@@ -122,6 +123,39 @@ export async function GET(req: NextRequest) {
         reason: whoLabel || (r.reason ? String(r.reason) : 'Alerta SOS Activa'),
         trail: rawTrail,
         created_at: String(r.created_at || ''),
+      });
+    }
+
+    // Leer también alertas garantizadas en parametros_globales.indirectos_default.gobee_sos_live_alerts
+    const rawParams = (globalParamsRes.data?.indirectos_default as Record<string, unknown>) || {};
+    const liveStoredSos = Array.isArray(rawParams.gobee_sos_live_alerts)
+      ? (rawParams.gobee_sos_live_alerts as Array<Record<string, unknown>>)
+      : [];
+    const seenIds = new Set(normalizedAlerts.map((a) => a.id));
+    for (const item of liveStoredSos) {
+      const id = String(item.id || '');
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      const lat = Number(item.lat);
+      const lng = Number(item.lng);
+      const rawTrail = Array.isArray(item.trail)
+        ? (item.trail as unknown[])
+            .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
+            .map((pt) => [Number(pt[0]), Number(pt[1])] as [number, number])
+        : Number.isFinite(lat) && Number.isFinite(lng)
+        ? ([[lat, lng]] as [number, number][])
+        : [];
+      normalizedAlerts.push({
+        id,
+        sourceTable: 'fletes_sos_alerts',
+        user_id: item.user_id ? String(item.user_id) : null,
+        role: String(item.role || 'pasajero'),
+        lat: Number.isFinite(lat) ? lat : null,
+        lng: Number.isFinite(lng) ? lng : null,
+        status: normalizeSosStatus(item.status),
+        reason: item.reason ? String(item.reason) : 'Alerta SOS Activa',
+        trail: rawTrail,
+        created_at: String(item.created_at || ''),
       });
     }
 
@@ -223,6 +257,23 @@ export async function PATCH(req: NextRequest) {
         .update({ status: nextVal, updated_at: new Date().toISOString() })
         .eq('id', alertId)
         .then(() => {}, () => {});
+    }
+
+    // Actualizar también en parametros_globales.indirectos_default.gobee_sos_live_alerts
+    const { data: gpRow } = await admin
+      .from('parametros_globales')
+      .select('indirectos_default')
+      .eq('id', 1)
+      .maybeSingle();
+    const gpRaw = (gpRow?.indirectos_default as Record<string, unknown>) || {};
+    if (Array.isArray(gpRaw.gobee_sos_live_alerts)) {
+      const updatedSos = (gpRaw.gobee_sos_live_alerts as Array<Record<string, unknown>>).map((it) =>
+        String(it.id) === alertId ? { ...it, status, updated_at: new Date().toISOString() } : it
+      );
+      await admin
+        .from('parametros_globales')
+        .update({ indirectos_default: { ...gpRaw, gobee_sos_live_alerts: updatedSos } })
+        .eq('id', 1);
     }
 
     await admin
