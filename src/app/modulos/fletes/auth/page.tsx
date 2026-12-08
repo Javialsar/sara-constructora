@@ -51,6 +51,7 @@ import {
 } from '@/lib/gobee/gobeePromotionsCatalog';
 import { GOBEE_BRAND } from '@/lib/gobee/gobeeTypes';
 import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
+import { GobeePassengerWelcomeScreen } from '@/components/gobee/GobeePassengerWelcomeScreen';
 import {
   DRIVER_VEHICLE_CATALOG,
   getAllowedModalidadesForVehicle,
@@ -142,6 +143,12 @@ function GobeeAuthForm() {
   const [isLogin, setIsLogin] = useState(
     modoQuery !== 'registro' && modoQuery !== 'register'
   );
+  const [showWelcomeCover, setShowWelcomeCover] = useState<boolean>(
+    () => !switchAccount && initialRole !== 'transportista' && modoQuery !== 'registro' && modoQuery !== 'register'
+  );
+  const [selectedModalidadFromCover, setSelectedModalidadFromCover] = useState<
+    'viajes' | 'mandaditos' | 'fletes' | 'renta' | null
+  >(null);
   const [userRoleOverride, setUserRoleOverride] = useState<FletesAuthRole | null>(null);
   const userRole: FletesAuthRole = userRoleOverride ?? initialRole;
 
@@ -202,7 +209,9 @@ function GobeeAuthForm() {
   const isDriverMode = userRole === 'transportista';
 
   const effectiveRedirectTarget =
-    redirectToQuery || (isRideIntent && !isDriverMode ? '/modulos/fletes' : null);
+    selectedModalidadFromCover
+      ? `/modulos/fletes?tab=${selectedModalidadFromCover}`
+      : redirectToQuery || (isRideIntent && !isDriverMode ? '/modulos/fletes' : null);
 
   // Sincronizar modo cuando cambia el parámetro de búsqueda
   useEffect(() => {
@@ -691,6 +700,26 @@ function GobeeAuthForm() {
     );
   }
 
+  // Portada de Bienvenida Móvil Ganadora para Pasajeros (Hero GoBee + Carrusel Persiana Servicios/Promos + Iniciar Sesión)
+  if (!isDriverMode && showWelcomeCover && !checkingExistingSession) {
+    return (
+      <GobeePassengerWelcomeScreen
+        greetingBadge={greeting.badge}
+        effectivePromos={effectivePromos}
+        onStartLogin={(mod) => {
+          if (mod) setSelectedModalidadFromCover(mod);
+          setIsLogin(true);
+          setShowWelcomeCover(false);
+        }}
+        onStartRegister={(mod) => {
+          if (mod) setSelectedModalidadFromCover(mod);
+          setIsLogin(false);
+          setShowWelcomeCover(false);
+        }}
+      />
+    );
+  }
+
   return (
     <main className="relative min-h-dvh bg-[#070B14] text-white flex flex-col justify-between px-4 py-5 sm:py-8 overflow-x-hidden pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       {/* Iluminación ambiental viva dependiente de la hora actual del sistema */}
@@ -709,13 +738,24 @@ function GobeeAuthForm() {
           !isDriverMode ? 'max-w-5xl' : 'max-w-[440px]'
         } mx-auto flex items-center justify-between gap-2 pb-3`}
       >
-        <Link
-          href="/gobee?landing=1"
-          className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
-          <span>Conoce GoBee</span>
-        </Link>
+        {!isDriverMode ? (
+          <button
+            type="button"
+            onClick={() => setShowWelcomeCover(true)}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
+            <span>Volver</span>
+          </button>
+        ) : (
+          <Link
+            href="/gobee?landing=1"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
+            <span>Conoce GoBee</span>
+          </Link>
+        )}
 
         <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
           <PeriodIcon className="w-3.5 h-3.5" />
