@@ -121,6 +121,12 @@ export default function GobeePassengerWalletHub({
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTabParam = searchParams.get('tab');
+  const isFocusedTab =
+    activeTabParam === 'recargar' ||
+    activeTabParam === 'transferir' ||
+    activeTabParam === 'promociones' ||
+    activeTabParam === 'referidos' ||
+    activeTabParam === 'historial';
   const [loading, setLoading] = useState(true);
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [rules, setRules] = useState<PromoRules>({
@@ -146,8 +152,10 @@ export default function GobeePassengerWalletHub({
     'ALL' | 'RECHARGE' | 'TRIP_PAYMENT' | 'P2P' | 'REFERRAL' | 'CASHBACK'
   >('ALL');
 
-  // Modal Recarga 2 pasos
-  const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
+  // Modal Recarga 2 pasos (abre directo sin pantalla intermedia si viene de ?tab=recargar)
+  const [rechargeModalOpen, setRechargeModalOpen] = useState(
+    () => activeTabParam === 'recargar' && Boolean(initialUser)
+  );
   const [rechargeStep, setRechargeStep] = useState<1 | 2>(1);
   const [rechargeAmount, setRechargeAmount] = useState<number>(10);
   const [rechargeMethod, setRechargeMethod] = useState<'card' | 'deuna' | 'bank'>('card');
@@ -156,8 +164,10 @@ export default function GobeePassengerWalletHub({
   const [bankReceiptName, setBankReceiptName] = useState('');
   const [submittingRecharge, setSubmittingRecharge] = useState(false);
 
-  // Modal P2P
-  const [p2pModalOpen, setP2pModalOpen] = useState(false);
+  // Modal P2P (abre directo sin pantalla intermedia si viene de ?tab=transferir)
+  const [p2pModalOpen, setP2pModalOpen] = useState(
+    () => activeTabParam === 'transferir' && Boolean(initialUser)
+  );
   const [p2pPhone, setP2pPhone] = useState('+593');
   const [p2pAmount, setP2pAmount] = useState('5.00');
   const [p2pPin, setP2pPin] = useState('');
@@ -204,9 +214,9 @@ export default function GobeePassengerWalletHub({
     loadWalletData();
   }, [loadWalletData]);
 
-  // Enfoque automático y reactivo según parámetro ?tab=recargar|transferir|promociones|historial|referidos
+  // Sincronización reactiva al cambiar de opción en el menú hamburguesa (sin esperar ni mostrar pantallas intermedias)
   useEffect(() => {
-    if (loading || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     if (activeTabParam === 'recargar' && initialUser) {
       setP2pModalOpen(false);
       setRechargeStep(1);
@@ -215,26 +225,15 @@ export default function GobeePassengerWalletHub({
       setRechargeModalOpen(false);
       setP2pReceipt(null);
       setP2pModalOpen(true);
-    } else if (activeTabParam === 'promociones') {
+    } else if (
+      activeTabParam === 'promociones' ||
+      activeTabParam === 'referidos' ||
+      activeTabParam === 'historial'
+    ) {
       setRechargeModalOpen(false);
       setP2pModalOpen(false);
-      setTimeout(() => {
-        document.getElementById('sec-promociones')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 80);
-    } else if (activeTabParam === 'referidos') {
-      setRechargeModalOpen(false);
-      setP2pModalOpen(false);
-      setTimeout(() => {
-        document.getElementById('sec-referidos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 80);
-    } else if (activeTabParam === 'historial') {
-      setRechargeModalOpen(false);
-      setP2pModalOpen(false);
-      setTimeout(() => {
-        document.getElementById('sec-historial')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 80);
     }
-  }, [loading, initialUser, activeTabParam]);
+  }, [initialUser, activeTabParam]);
 
   const cashbackProgress = useMemo(() => {
     const milestone = Math.max(1, Number(rules.cashback_spend_milestone || 50));
@@ -435,52 +434,70 @@ export default function GobeePassengerWalletHub({
         activeRoute="wallet"
       />
 
-      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8 flex-1">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 flex-1">
+        {/* Header: en modo enfocado (?tab=...) va directo al proceso con botón Volver al Mapa, sin pantalla intermedia */}
+        {isFocusedTab ? (
+          <div className="flex items-center justify-between gap-3">
             <Link
               href="/modulos/fletes"
-              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#52525B] hover:text-[#09090B] min-h-[44px]"
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#52525B] hover:text-[#09090B] min-h-[40px]"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Volver al Mapa de Viajes</span>
+              <span>Volver al Mapa</span>
             </Link>
-            <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-[#09090B]">
-              Mi Billetera GoBee
-            </h1>
-            <p className="text-sm text-[#52525B]">
-              Circuito cerrado transparente en USD · Zona horaria Ecuador (UTC-5)
-            </p>
+            <Link
+              href="/gobee/pasajero/billetera"
+              className="text-xs font-bold text-[#D97706] hover:underline"
+            >
+              Ver resumen completo
+            </Link>
           </div>
-
-          {initialUser && (
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setRechargeStep(1);
-                  setRechargeModalOpen(true);
-                }}
-                className="min-h-[48px] px-5 rounded-full bg-[#FDBE3B] hover:bg-[#D97706] text-[#111827] font-black text-sm inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <Link
+                href="/modulos/fletes"
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#52525B] hover:text-[#09090B] min-h-[44px]"
               >
-                <Wallet className="w-4 h-4" />
-                <span>Recargar Saldo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setP2pReceipt(null);
-                  setP2pModalOpen(true);
-                }}
-                className="min-h-[48px] px-5 rounded-full bg-[#111827] hover:bg-zinc-800 text-white font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Send className="w-4 h-4 text-[#FDBE3B]" />
-                <span>Enviar Saldo P2P</span>
-              </button>
+                <ArrowLeft className="w-4 h-4" />
+                <span>Volver al Mapa de Viajes</span>
+              </Link>
+              <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-[#09090B]">
+                Mi Billetera GoBee
+              </h1>
+              <p className="text-sm text-[#52525B]">
+                Circuito cerrado transparente en USD · Zona horaria Ecuador (UTC-5)
+              </p>
             </div>
-          )}
-        </div>
+
+            {initialUser && (
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRechargeStep(1);
+                    setRechargeModalOpen(true);
+                  }}
+                  className="min-h-[48px] px-5 rounded-full bg-[#FDBE3B] hover:bg-[#D97706] text-[#111827] font-black text-sm inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>Recargar Saldo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setP2pReceipt(null);
+                    setP2pModalOpen(true);
+                  }}
+                  className="min-h-[48px] px-5 rounded-full bg-[#111827] hover:bg-zinc-800 text-white font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Send className="w-4 h-4 text-[#FDBE3B]" />
+                  <span>Enviar Saldo P2P</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {banner && (
           <div
@@ -527,8 +544,9 @@ export default function GobeePassengerWalletHub({
         ) : (
           <>
             {/* ============================================================== */}
-            {/* BLOQUE 1: DOBLE BOLSILLO TRANSPARENTE + PROGRESO CASHBACK      */}
+            {/* BLOQUE 1: DOBLE BOLSILLO TRANSPARENTE (Solo en vista general)  */}
             {/* ============================================================== */}
+            {!isFocusedTab && (
             <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Tarjeta Principal: Ámbar Miel */}
               <div className="rounded-3xl bg-[#FDBE3B] text-[#111827] p-6 sm:p-7 shadow-md flex flex-col justify-between gap-5">
@@ -572,8 +590,10 @@ export default function GobeePassengerWalletHub({
                 </p>
               </div>
             </section>
+            )}
 
             {/* Barra de Progreso de Cashback */}
+            {(!isFocusedTab || activeTabParam === 'promociones') && (
             <section id="sec-promociones" className="scroll-mt-20 rounded-3xl bg-[#111827] text-white p-6 sm:p-7 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -606,10 +626,12 @@ export default function GobeePassengerWalletHub({
                 en viajes pagados para desbloquear tu próximo bono de cashback en tu Saldo Promocional.
               </p>
             </section>
+            )}
 
             {/* ============================================================== */}
             {/* BLOQUE 4: INVITA Y GANA $1.00 USD (REFERIDOS)                  */}
             {/* ============================================================== */}
+            {(!isFocusedTab || activeTabParam === 'referidos') && (
             <section id="sec-referidos" className="scroll-mt-20 rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div className="space-y-1.5">
@@ -684,10 +706,12 @@ export default function GobeePassengerWalletHub({
                 </div>
               )}
             </section>
+            )}
 
             {/* ============================================================== */}
             {/* BLOQUE 5: HISTORIAL UNIFICADO (2 PESTAÑAS)                     */}
             {/* ============================================================== */}
+            {(!isFocusedTab || activeTabParam === 'historial') && (
             <section id="sec-historial" className="scroll-mt-20 rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-4">
                 <div className="flex items-center gap-2">
@@ -865,10 +889,12 @@ export default function GobeePassengerWalletHub({
                 </div>
               )}
             </section>
+            )}
 
             {/* ============================================================== */}
             {/* PRIVACIDAD Y DERECHOS LOPDP ECUADOR                            */}
             {/* ============================================================== */}
+            {!isFocusedTab && (
             <section className="rounded-3xl bg-white border border-black/10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-black text-[#09090B] uppercase">
@@ -897,6 +923,7 @@ export default function GobeePassengerWalletHub({
                 </button>
               </div>
             </section>
+            )}
           </>
         )}
       </main>
@@ -913,7 +940,12 @@ export default function GobeePassengerWalletHub({
               </h3>
               <button
                 type="button"
-                onClick={() => setRechargeModalOpen(false)}
+                onClick={() => {
+                  setRechargeModalOpen(false);
+                  if (activeTabParam === 'recargar') {
+                    router.push('/modulos/fletes');
+                  }
+                }}
                 className="p-2 rounded-full hover:bg-zinc-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1192,7 +1224,12 @@ export default function GobeePassengerWalletHub({
               <h3 className="font-display text-xl font-black">Enviar Saldo a otro Pasajero (P2P)</h3>
               <button
                 type="button"
-                onClick={() => setP2pModalOpen(false)}
+                onClick={() => {
+                  setP2pModalOpen(false);
+                  if (activeTabParam === 'transferir') {
+                    router.push('/modulos/fletes');
+                  }
+                }}
                 className="p-2 rounded-full hover:bg-zinc-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />

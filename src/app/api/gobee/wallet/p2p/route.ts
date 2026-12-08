@@ -22,6 +22,14 @@ function maskNameLopdp(fullName: string | null | undefined): string {
   return `${first} ${secondInitial}****`;
 }
 
+function normalizeEcuadorPhone(raw: string): string {
+  const digits = raw.replace(/[^\d+]/g, '');
+  if (/^\+593\d{9}$/.test(digits)) return digits;
+  if (/^593\d{9}$/.test(digits)) return `+${digits}`;
+  if (/^0\d{9}$/.test(digits)) return `+593${digits.slice(1)}`;
+  return digits;
+}
+
 export async function GET(req: NextRequest) {
   try {
     assertNoPublicSecretLeaks();
@@ -36,11 +44,11 @@ export async function GET(req: NextRequest) {
     }
 
     const rawPhone = req.nextUrl.searchParams.get('phone') || '';
-    const phone = rawPhone.replace(/\s+/g, '');
+    const phone = normalizeEcuadorPhone(rawPhone);
 
     if (!/^\+593\d{9}$/.test(phone)) {
       return NextResponse.json(
-        { success: false, error: 'Ingrese un teléfono ecuatoriano válido (+593XXXXXXXXX).' },
+        { success: false, error: 'Ingrese un teléfono ecuatoriano válido (09XXXXXXXX o +593XXXXXXXXX).' },
         { status: 400 }
       );
     }
@@ -113,7 +121,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, result: data });
     }
 
-    const receiverPhone = String(body.receiver_phone || '').replace(/\s+/g, '');
+    const receiverPhone = normalizeEcuadorPhone(String(body.receiver_phone || ''));
     const amount = Number(body.amount_usd || 0);
     const pin = String(body.pin || '').trim();
     const idempotencyKey =
