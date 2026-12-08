@@ -294,11 +294,27 @@ function GobeeAuthForm() {
           });
           setCheckingExistingSession(false);
 
+          // Reproducir audio de bienvenida personalizado (si el navegador bloquea autoplay, se desbloquea al primer toque)
+          const driverMode = isDriver && !isRideIntent;
+          const isFem = isLikelyFemaleName(firstName);
+          const sal = getTimeSalutation();
+          const splashPhrase = driverMode
+            ? `¡Hola, ${firstName}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
+            : `¡${sal}, ${firstName}! ${isFem ? 'Bienvenida' : 'Bienvenido'} a GoBee, el mejor servicio de viajes. Siéntete ${isFem ? 'segura' : 'seguro'} en todo momento.`;
+
+          speakGobeeText(splashPhrase, false);
+
+          const unlockOnTap = () => {
+            speakGobeeText(splashPhrase, false);
+          };
+          window.addEventListener('pointerdown', unlockOnTap, { once: true });
+
           redirectTimer = setTimeout(() => {
+            window.removeEventListener('pointerdown', unlockOnTap);
             if (!cancelled) {
               navigateWithFreshSession(destination);
             }
-          }, 3200);
+          }, 3600);
           return;
         }
       } catch {
@@ -593,7 +609,20 @@ function GobeeAuthForm() {
             <div className="h-full w-full bg-gradient-to-r from-[#D97706] via-[#FDBE3B] to-emerald-400 animate-pulse rounded-full" />
           </div>
 
-          <div className="pt-1">
+          <div className="flex flex-col items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                const phrase = returningUserSplash.isDriver
+                  ? `¡Hola, ${returningUserSplash.name}! Bienvenido a GoBee. Hoy será nuestro mejor día, muchos éxitos en tu ruta.`
+                  : `¡${salutation}, ${returningUserSplash.name}! ${female ? 'Bienvenida' : 'Bienvenido'} a GoBee, el mejor servicio de viajes. Siéntete ${female ? 'segura' : 'seguro'} en todo momento.`;
+                speakGobeeText(phrase, false);
+              }}
+              className="min-h-[44px] px-4 rounded-full bg-[#FDBE3B]/15 hover:bg-[#FDBE3B]/25 border border-[#FDBE3B]/40 text-xs font-black text-[#FDBE3B] inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span>🔊 Escuchar bienvenida</span>
+            </button>
+
             <button
               type="button"
               onClick={handleSwitchAccount}

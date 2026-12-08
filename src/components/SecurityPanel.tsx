@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { Shield, Smartphone, Laptop, Globe, LogOut, CheckCircle, AlertTriangle } from "lucide-react"
+import { Shield, Smartphone, Laptop, Globe, LogOut, Download, Trash2, CheckCircle, AlertTriangle } from "lucide-react"
 
 export default function SecurityPanel() {
   const supabase = createClient()
@@ -10,6 +10,9 @@ export default function SecurityPanel() {
   const [loading, setLoading] = useState(true)
   const [closing, setClosing] = useState(false)
   const [userId, setUserId] = useState<string>("")
+  const [statusNotice, setStatusNotice] = useState<string | null>(null)
+  const [confirmLopdp, setConfirmLopdp] = useState(false)
+  const [lopdpLoading, setLopdpLoading] = useState(false)
 
   useEffect(() => {
     cargarSesiones()
@@ -37,17 +40,27 @@ export default function SecurityPanel() {
   }
 
   const handleCerrarOtrasSesiones = async () => {
-    if (!window.confirm("¿Estás seguro de que deseas cerrar la sesión en todos los demás dispositivos? (Tendrán que volver a iniciar sesión)")) return
-    
     setClosing(true)
     const { error } = await supabase.auth.signOut({ scope: 'others' })
     
     if (error) {
-      alert("Error al cerrar otras sesiones: " + error.message)
+      setStatusNotice("Error al cerrar otras sesiones: " + error.message)
     } else {
-      alert("¡Sesiones remotas cerradas con éxito! Tu cuenta está segura.")
+      setStatusNotice("¡Sesiones remotas cerradas con éxito! Tu cuenta está segura.")
     }
     setClosing(false)
+  }
+
+  const handleAnonymizeLopdp = async () => {
+    setLopdpLoading(true)
+    try {
+      const res = await fetch('/api/gobee/lopdp', { method: 'POST' })
+      const data = await res.json()
+      setStatusNotice(data.message || data.error || 'Solicitud LOPDP procesada.')
+      setConfirmLopdp(false)
+    } finally {
+      setLopdpLoading(false)
+    }
   }
 
   return (
@@ -80,6 +93,12 @@ export default function SecurityPanel() {
           </h3>
         </div>
         <div className="p-0">
+          {statusNotice && (
+            <div className="m-4 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-semibold flex items-center gap-2">
+              <CheckCircle size={18} />
+              <span>{statusNotice}</span>
+            </div>
+          )}
           {loading ? (
             <div className="p-12 text-center text-slate-400">Cargando dispositivos...</div>
           ) : sesiones.length === 0 ? (
@@ -112,6 +131,46 @@ export default function SecurityPanel() {
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      </div>
+      {/* Derechos LOPDP Ecuador */}
+      <div className="bg-white border border-slate-200 rounded-3xl shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="font-bold text-slate-900 flex items-center gap-2">
+            <AlertTriangle className="text-amber-600" size={20} />
+            Derechos LOPDP Ecuador (Privacidad y Datos Personales)
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Descarga tus datos personales en formato JSON o solicita la anonimización de PII sin eliminar los comprobantes tributarios exigidos por el SRI.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2.5 shrink-0">
+          <a
+            href="/api/gobee/lopdp"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-xs inline-flex items-center gap-2"
+          >
+            <Download size={16} />
+            Descargar mis datos
+          </a>
+          {!confirmLopdp ? (
+            <button
+              type="button"
+              onClick={() => setConfirmLopdp(true)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Trash2 size={16} />
+              Eliminar cuenta
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={lopdpLoading}
+              onClick={handleAnonymizeLopdp}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {lopdpLoading ? 'Anonimizando...' : 'Confirmar Anonimización LOPDP'}
+            </button>
           )}
         </div>
       </div>

@@ -2,25 +2,17 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerAuth } from '@/lib/auth/serverAuthGuard';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { TESORERIA_ECOSISTEMA_GRUPO_SARA } from '@/lib/gobee/gobeeWalletConstants';
+import {
+  DEFAULT_CUENTAS_BANCARIAS,
+  type CuentaBancariaEmpresa,
+} from '@/lib/services/datosBancariosService';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireServerAuth(req);
-
-    const token = process.env.PAYPHONE_TOKEN;
-    const storeId = process.env.PAYPHONE_STORE_ID;
-    if (!token || !storeId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'PayPhone no está configurado en el servidor (faltan PAYPHONE_TOKEN y/o PAYPHONE_STORE_ID).',
-        },
-        { status: 503 }
-      );
-    }
 
     const body = await req.json().catch(() => null);
     if (!body) {
@@ -29,6 +21,35 @@ export async function POST(req: NextRequest) {
 
     const { orderId, rideId, amountUsd, intentType = 'charge', email, phoneNumber, description } = body;
     let numAmount = Number(amountUsd);
+
+    const token = process.env.PAYPHONE_TOKEN;
+    const storeId = process.env.PAYPHONE_STORE_ID;
+    if (!token || !storeId) {
+      const admin = createAdminClient();
+      const { data: globalParams } = await admin
+        .from('parametros_globales')
+        .select('indirectos_default')
+        .eq('id', 1)
+        .maybeSingle();
+      const rawParams = (globalParams?.indirectos_default as Record<string, unknown>) || {};
+      const bankAccounts =
+        Array.isArray(rawParams.cuentas_bancarias) && rawParams.cuentas_bancarias.length > 0
+          ? (rawParams.cuentas_bancarias as CuentaBancariaEmpresa[]).filter((c) => c.activa !== false)
+          : DEFAULT_CUENTAS_BANCARIAS;
+
+      const manualRef = `PAYPHONE-${Date.now().toString().slice(-6)}`;
+      return NextResponse.json({
+        success: true,
+        fallbackMode: 'INSTITUTIONAL_QR',
+        clientTransactionId: manualRef,
+        amountUsd: Number.isFinite(numAmount) && numAmount > 0 ? Number(numAmount.toFixed(2)) : 10,
+        treasury: TESORERIA_ECOSISTEMA_GRUPO_SARA,
+        bankAccounts,
+        status: 'PENDING_MANUAL_VOUCHER',
+        message:
+          'Escanea el Código QR Oficial o transfiere a la cuenta configurada por administración y registra tu comprobante.',
+      });
+    }
 
     const admin = createAdminClient();
     if (typeof rideId === 'string' && rideId && intentType !== 'topup') {

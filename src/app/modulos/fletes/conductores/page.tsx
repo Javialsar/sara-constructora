@@ -82,6 +82,16 @@ import { saraVoiceNavigation, type PasoNavegacionVial } from '@/lib/fletes/saraV
 import { startRealGpsWatcher, snapToRoutePolyline, haversineMeters } from '@/lib/fletes/saraGpsTelemetryEngine';
 import { SaraGoogleMapsNavPanel } from '@/components/fletes/SaraGoogleMapsNavPanel';
 import { DriverV2OperationsPanel } from '@/components/fletes/DriverV2OperationsPanel';
+import { SaraFletesExitConfirmModal } from '@/components/fletes/SaraFletesExitConfirmModal';
+import { executeGobeeExit } from '@/lib/gobee/gobeeExitVoice';
+import {
+  acquireDriverWakeLock,
+  releaseDriverWakeLock,
+  attachDriverWakeLockVisibilityGuard,
+  registerOfflineTripSyncListener,
+} from '@/lib/offline-trip-store';
+import { GobeeNativeGpsService } from '@/lib/native-gps';
+import { initializeGobeePushNotifications } from '@/lib/native-push';
 import { 
   debitDriverCommissionAction, 
   rechargeDriverWalletAction, 
@@ -109,6 +119,7 @@ export default function MiPerfilFletes() {
 
   const [activeTab, setActiveTab] = useState<'sincronizacion' | 'consola_v2' | 'vehiculo' | 'cuentas_bancarias' | 'documentos' | 'billetera' | 'historial' | 'recargas'>('sincronizacion');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [driverExitModalOpen, setDriverExitModalOpen] = useState<boolean>(false);
   const [planesList, setPlanesList] = useState<any[]>([]);
   const [biometricVerified, setBiometricVerified] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
@@ -180,6 +191,25 @@ export default function MiPerfilFletes() {
       })
       .catch(() => {});
   }, [currentUser, supabase]);
+
+  // Activar Wake Lock, sincronización offline IndexedDB, Push FCM y GPS nativo Capacitor mientras el conductor está en cabina
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    void acquireDriverWakeLock();
+    const detachVisibility = attachDriverWakeLockVisibilityGuard();
+    const detachOfflineSync = registerOfflineTripSyncListener();
+    void initializeGobeePushNotifications('driver');
+
+    const nativeGps = new GobeeNativeGpsService();
+    void nativeGps.start(currentUser.id);
+
+    return () => {
+      detachVisibility();
+      detachOfflineSync();
+      void nativeGps.stop();
+      void releaseDriverWakeLock();
+    };
+  }, [currentUser?.id]);
 
   // Cargar datos bancarios guardados en Supabase o Local
   useEffect(() => {
@@ -1900,13 +1930,10 @@ export default function MiPerfilFletes() {
 
           <button
             type="button"
-            onClick={async () => {
-              await supabase.auth.signOut();
-              router.push('/modulos/fletes/auth?rol=conductor');
-            }}
+            onClick={() => setDriverExitModalOpen(true)}
             className="hidden lg:inline-flex text-xs text-rose-400 hover:text-rose-300 font-bold cursor-pointer"
           >
-            Cerrar Sesión
+            Salir / Cerrar Sesión
           </button>
         </div>
       </header>
@@ -2075,13 +2102,13 @@ export default function MiPerfilFletes() {
             <div className="flex items-center justify-between gap-2 lg:hidden">
               <button
                 type="button"
-                onClick={async () => {
-                  await supabase.auth.signOut();
-                  router.push('/modulos/fletes/auth?rol=conductor');
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setDriverExitModalOpen(true);
                 }}
                 className="w-full py-2.5 rounded-xl bg-rose-950/60 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer"
               >
-                Cerrar Sesión
+                Salir / Cerrar Sesión
               </button>
             </div>
             <div className="text-[10px] text-slate-500 text-center hidden lg:block">
@@ -3556,7 +3583,8 @@ export default function MiPerfilFletes() {
               {currentUser?.id && (
                 <DriverWalletPanel
                   userId={currentUser.id}
-                  onRechargeTransferClick={() => setActiveTab('recargas')}
+                  plate={bankConfig.plate}
+                  onBalanceSynced={(val) => setBalance(val)}
                 />
               )}
               <div>
@@ -4224,6 +4252,42 @@ export default function MiPerfilFletes() {
         }}
       />
 
+      <SaraFletesExitConfirmModal
+        isOpen={driverExitModalOpen}
+        role="driver"
+        userName={
+          bankConfig.holderName ||
+          (currentUser?.user_metadata?.full_name as string) ||
+          currentUser?.email?.split('@')[0] ||
+          ''
+        }
+        onCancel={() => setDriverExitModalOpen(false)}
+        onConfirmExit={async () => {
+          await executeGobeeExit({
+            mode: 'exit_app',
+            role: 'driver',
+            userName:
+              bankConfig.holderName ||
+              (currentUser?.user_metadata?.full_name as string) ||
+              currentUser?.email?.split('@')[0] ||
+              '',
+          });
+          setDriverExitModalOpen(false);
+        }}
+        onConfirmSignOut={async () => {
+          await executeGobeeExit({
+            mode: 'sign_out',
+            role: 'driver',
+            userName:
+              bankConfig.holderName ||
+              (currentUser?.user_metadata?.full_name as string) ||
+              currentUser?.email?.split('@')[0] ||
+              '',
+            signOutFn: () => supabase.auth.signOut(),
+          });
+          setDriverExitModalOpen(false);
+        }}
+      />
     </div>
   );
 }

@@ -347,11 +347,11 @@ export default function GobeeConductorView({
                 },
                 {
                   title: '2. Documentos del Vehículo',
-                  body: 'Matrícula vehicular vigente al día y placas visibles. En el registro eliges con un clic si harás Viajes, Mandaditos, Fletes, Renta o todas.',
+                  body: 'Matrícula vehicular vigente al día, Revisión Técnica Vehicular (RTV) aprobada, pago vigente del SPPAT (Sistema Público para Pago de Accidentes de Tránsito) y placas visibles. En el registro eliges con un clic si harás Viajes, Mandaditos, Fletes, Renta o todas las verticales.',
                 },
                 {
                   title: '3. Cuenta Bancaria para Retiros',
-                  body: 'Registra tu cuenta de Banco Pichincha, Guayaquil, Pacífico, Produbanco, Deuna o cooperativa para recibir tus retiros de ganancias digitales.',
+                  body: 'Certificado bancario vigente de tu cuenta de ahorros o corriente en Ecuador (Banco Pichincha, Guayaquil, Pacífico, Produbanco, Deuna o cooperativa regulada por la SEPS) emitida a nombre del titular registrado para recibir tus retiros de ganancias digitales.',
                 },
               ].map((item, idx) => {
                 const open = openReqIdx === idx;
@@ -370,8 +370,12 @@ export default function GobeeConductorView({
                         className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
                       />
                     </button>
-                    {open && (
+                    {open ? (
                       <div className="px-5 pb-4 text-xs sm:text-sm text-[#52525B] leading-relaxed border-t border-zinc-100 pt-3">
+                        {item.body}
+                      </div>
+                    ) : (
+                      <div className="px-5 pb-3.5 text-xs text-[#71717A] line-clamp-2">
                         {item.body}
                       </div>
                     )}

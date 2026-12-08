@@ -44,6 +44,7 @@ import PlanManager from '@/components/admin/fletes/PlanManager';
 import AdminGobeeTreasuryPanel from '@/components/admin/fletes/AdminGobeeTreasuryPanel';
 import AdminGobeeNotificationsPanel from '@/components/admin/fletes/AdminGobeeNotificationsPanel';
 import AdminGobeePromotionsPanel from '@/components/admin/fletes/AdminGobeePromotionsPanel';
+import { GobeeAdminWalletOpsPanel } from '@/components/gobee/admin/GobeeAdminWalletOpsPanel';
 import AdminGobeeDispatchPanel from '@/components/admin/fletes/AdminGobeeDispatchPanel';
 import AdminGobeeRentaPanel from '@/components/admin/fletes/AdminGobeeRentaPanel';
 import AdminGobeeSecuritySosPanel from '@/components/admin/fletes/AdminGobeeSecuritySosPanel';
@@ -743,7 +744,12 @@ export default function AdminFletes() {
       {activeTab === 'crm_ia' && <AdminGobeeCrmAndAiPanel onToast={showToast} />}
       {activeTab === 'retiros' && <AdminGobeeTreasuryPanel onToast={showToast} />}
       {activeTab === 'notificaciones' && <AdminGobeeNotificationsPanel onToast={showToast} />}
-      {activeTab === 'promociones' && <AdminGobeePromotionsPanel onToast={showToast} />}
+      {activeTab === 'promociones' && (
+        <div className="space-y-8">
+          <GobeeAdminWalletOpsPanel />
+          <AdminGobeePromotionsPanel onToast={showToast} />
+        </div>
+      )}
 
       {activeTab === 'vehiculos' && (
         <>

@@ -141,7 +141,42 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    await requireServerAuth(req);
+    const auth = await requireServerAuth(req);
+
+    // REGLA DE NEGOCIO GOBEE: Si el conductor no tiene saldo de recarga (> $0.00),
+    // NO se le notifican ni entregan solicitudes de viajes pendientes.
+    let driverBalanceUsd = 0;
+    const { data: walletRow } = await admin
+      .from('wallets')
+      .select('driver_recharge_balance')
+      .eq('user_id', auth.user.id)
+      .maybeSingle();
+
+    if (walletRow && Number(walletRow.driver_recharge_balance) > 0) {
+      driverBalanceUsd = Number(walletRow.driver_recharge_balance);
+    } else {
+      const userPlate = String(auth.user.user_metadata?.placa || '').trim().toUpperCase();
+      if (userPlate) {
+        const { data: condRow } = await admin
+          .from('fletes_conductores')
+          .select('saldo_billetera')
+          .eq('placa', userPlate)
+          .limit(1)
+          .maybeSingle();
+        driverBalanceUsd = Number(condRow?.saldo_billetera || 0);
+      }
+    }
+
+    if (!auth.isAdmin && driverBalanceUsd <= 0) {
+      return NextResponse.json({
+        success: true,
+        requests: [],
+        blocked_low_balance: true,
+        driver_balance_usd: driverBalanceUsd,
+        message:
+          'Sin saldo de recarga operativo ($0.00 USD). Recarga tu Billetera Conductor para recibir notificaciones de viajes.',
+      });
+    }
 
     const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { data, error } = await admin

@@ -24,7 +24,12 @@ export async function proxy(request: NextRequest) {
             request,
           })
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, {
+              ...options,
+              httpOnly: true,
+              sameSite: 'lax',
+              secure: process.env.NODE_ENV === 'production',
+            })
           )
         },
       },
@@ -147,7 +152,17 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // 6. PROTECCIÓN SARA FLETES (/modulos/fletes/conductores/* y /modulos/fletes/mi-perfil/*)
+  // 6. PROTECCIÓN SARA FLETES / GOBEE (/modulos/fletes, /modulos/fletes/conductores/* y /modulos/fletes/mi-perfil/*)
+  if (pathname === '/modulos/fletes') {
+    if (!user) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/modulos/fletes/auth'
+      url.searchParams.set('rol', 'cliente')
+      url.searchParams.set('next', `${pathname}${request.nextUrl.search}`)
+      return NextResponse.redirect(url)
+    }
+  }
+
   if (pathname.startsWith('/modulos/fletes/conductores') || pathname.startsWith('/modulos/fletes/mi-perfil')) {
     if (!user) {
       const url = request.nextUrl.clone()
@@ -274,6 +289,7 @@ export const config = {
     '/constructora/suite/:path*',
     '/inmobiliaria/mi-portal/:path*',
     '/stays/mis-reservas/:path*',
+    '/modulos/fletes',
     '/modulos/fletes/conductores/:path*',
     '/modulos/fletes/mi-perfil/:path*',
     '/modulos/talento/mi-perfil/:path*',

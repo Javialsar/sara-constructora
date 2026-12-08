@@ -15,6 +15,8 @@ import {
   Smartphone,
   Sparkles,
   Truck,
+  UserCheck,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
@@ -31,6 +33,9 @@ export default function GobeeTiendaOnlineView({
   const router = useRouter();
   const [iosGuideModal, setIosGuideModal] = useState<'cliente' | 'conductor' | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [rechargeTargetPocket, setRechargeTargetPocket] = useState<'pasajero' | 'conductor'>(
+    initialUser?.isDriver ? 'conductor' : 'pasajero'
+  );
 
   const handleInstallAppClick = (role: 'cliente' | 'conductor') => {
     if (typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
@@ -166,28 +171,117 @@ export default function GobeeTiendaOnlineView({
         {/* =================================================================== */}
         <section className="py-16 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Paquetes de Recarga Billetera en Línea */}
+            {/* Paquetes de Recarga Billetera en Línea (Zero-Trust: exige sesión + selector de bolsillo) */}
             <div className="rounded-3xl bg-[#09090B] text-white p-7 sm:p-8 flex flex-col justify-between space-y-5">
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B] text-[#111827] text-xs font-black uppercase">
-                  <Gift className="w-3.5 h-3.5" /> Recargas Online con Regalo
+                  <Gift className="w-3.5 h-3.5" /> Recargas Online · +20% 1ra Recarga
                 </span>
                 <h2 className="font-display text-2xl sm:text-3xl font-black">
                   Recarga tu Billetera GoBee en línea y gana viajes gratis
                 </h2>
                 <p className="text-sm text-zinc-300 leading-relaxed">
-                  Compra saldo digital desde $5, $10, $20 o $50 USD con QR Deuna, PayPhone, Tarjeta o Transferencia y recibe automáticamente +$3.00 de bono en recargas desde $10 USD.
+                  Compra saldo digital desde <strong className="text-white">$5, $10, $20, $30 o $50 USD</strong> con QR Deuna!, PayPhone, Tarjeta o Transferencia. Recibe{' '}
+                  <strong className="text-[#FDBE3B]">+$2.50 USD</strong> de bienvenida en tu 1er viaje y{' '}
+                  <strong className="text-[#FDBE3B]">+20% extra automático</strong> en tu primera recarga.
                 </p>
+
+                {initialUser ? (
+                  <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                      <UserCheck className="w-4 h-4 shrink-0" />
+                      <span>
+                        Titular verificado:{' '}
+                        <strong className="text-white">
+                          {initialUser.name || initialUser.email || 'Usuario GoBee'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRechargeTargetPocket('pasajero')}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                          rechargeTargetPocket === 'pasajero'
+                            ? 'bg-[#FDBE3B] text-[#111827] border-[#FDBE3B]'
+                            : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Billetera Pasajero</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRechargeTargetPocket('conductor')}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                          rechargeTargetPocket === 'conductor'
+                            ? 'bg-[#FDBE3B] text-[#111827] border-[#FDBE3B]'
+                            : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>Saldo Conductor</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-white/5 border border-[#FDBE3B]/30 p-3.5 text-xs text-zinc-300">
+                    Para proteger tu dinero y acreditar el saldo a tu cuenta exacta, primero inicia sesión o regístrate como Pasajero o Conductor.
+                  </div>
+                )}
               </div>
+
               <div>
-                <button
-                  type="button"
-                  onClick={() => setWalletOpen(true)}
-                  className="min-h-[48px] px-6 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <span>Recargar Billetera Online</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                {initialUser ? (
+                  rechargeTargetPocket === 'conductor' ? (
+                    <Link
+                      href="/modulos/fletes/conductores?tab=billetera"
+                      className="min-h-[48px] px-6 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black inline-flex items-center gap-2"
+                    >
+                      <span>Recargar Saldo Operativo Conductor</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  ) : (
+                    <div className="flex flex-wrap gap-2.5">
+                      <Link
+                        href="/gobee/pasajero/billetera"
+                        className="min-h-[48px] px-6 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black inline-flex items-center gap-2"
+                      >
+                        <span>Recargar Billetera Pasajero</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setWalletOpen(true)}
+                        className="min-h-[48px] px-5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Recarga Rápida Aquí</span>
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <div className="flex flex-wrap gap-2.5">
+                    <Link
+                      href={`/modulos/fletes/auth?rol=cliente&modo=registro&next=${encodeURIComponent(
+                        '/gobee/pasajero/billetera'
+                      )}`}
+                      className="min-h-[48px] px-6 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-sm font-black inline-flex items-center gap-2"
+                    >
+                      <span>Registrarme / Ingresar (Pasajero)</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <Link
+                      href={`/modulos/fletes/auth?rol=conductor&modo=login&next=${encodeURIComponent(
+                        '/modulos/fletes/conductores'
+                      )}`}
+                      className="min-h-[48px] px-5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold inline-flex items-center gap-2"
+                    >
+                      <Truck className="w-4 h-4 text-[#FDBE3B]" />
+                      <span>Soy Conductor · Ingresar</span>
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
 

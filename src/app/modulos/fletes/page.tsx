@@ -47,6 +47,8 @@ import { SaraFloatingSosButton } from '@/components/fletes/SaraFloatingSosButton
 import { SaraDriverRatingModal } from '@/components/fletes/SaraDriverRatingModal';
 import SaraFreightPaymentGatewayModal from '@/components/fletes/SaraFreightPaymentGatewayModal';
 import { SaraFletesExitConfirmModal } from '@/components/fletes/SaraFletesExitConfirmModal';
+import { executeGobeeExit } from '@/lib/gobee/gobeeExitVoice';
+import { GobeePassengerMobileMenu } from '@/components/gobee/GobeePassengerMobileMenu';
 import { SaraDriverSecurityModal, DriverSecurityProfile } from '@/components/fletes/SaraDriverSecurityModal';
 import { SaraActiveTripCard } from '@/components/fletes/SaraActiveTripCard';
 import { SaraFletesWizard, DESTINOS_FRECUENTES } from '@/components/fletes/SaraFletesWizard';
@@ -2149,15 +2151,21 @@ export default function SaraFletesEngine() {
           </div>
         </div>
 
-        {/* Acciones de sesión del cliente (sin enlaces cruzados a conductor) */}
+        {/* Acciones de sesión del cliente + Menú Móvil Billetera/Promos/Historial */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {authUser ? (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-bold text-slate-200">
-              <span className="w-5 h-5 rounded-full bg-[#FDBE3B] text-[#111827] font-black text-[10px] flex items-center justify-center uppercase">
-                {authUser.name.charAt(0)}
+            <>
+              <GobeePassengerMobileMenu
+                userName={authUser.name}
+                onOpenQuickWallet={() => setIsClientWalletOpen(true)}
+              />
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-bold text-slate-200">
+                <span className="w-5 h-5 rounded-full bg-[#FDBE3B] text-[#111827] font-black text-[10px] flex items-center justify-center uppercase">
+                  {authUser.name.charAt(0)}
+                </span>
+                <span className="max-w-[110px] truncate">{authUser.name.split(' ')[0]}</span>
               </span>
-              <span className="max-w-[110px] truncate">{authUser.name.split(' ')[0]}</span>
-            </span>
+            </>
           ) : (
             <Link
               href={`/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
@@ -2995,14 +3003,30 @@ export default function SaraFletesEngine() {
         onBalanceUpdated={(tot) => setClientWalletTotalUSD(tot)}
       />
 
-      {/* MODAL DE CONFIRMACIÓN DE SALIDA */}
+      {/* MODAL DE CONFIRMACIÓN DE SALIDA CON DESPEDIDA POR VOZ */}
       <SaraFletesExitConfirmModal
         isOpen={isExitModalOpen}
         hasActiveTrip={!!activeFreight}
+        role="passenger"
+        userName={authUser?.name || ''}
         onCancel={() => setIsExitModalOpen(false)}
-        onConfirmExit={() => {
+        onConfirmExit={async () => {
+          await executeGobeeExit({
+            mode: 'exit_app',
+            role: 'passenger',
+            userName: authUser?.name || '',
+          });
           setIsExitModalOpen(false);
-          window.location.href = '/';
+        }}
+        onConfirmSignOut={async () => {
+          const client = createClient();
+          await executeGobeeExit({
+            mode: 'sign_out',
+            role: 'passenger',
+            userName: authUser?.name || '',
+            signOutFn: () => client.auth.signOut(),
+          });
+          setIsExitModalOpen(false);
         }}
       />
 

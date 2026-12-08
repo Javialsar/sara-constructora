@@ -2,25 +2,17 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerAuth } from '@/lib/auth/serverAuthGuard';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { TESORERIA_ECOSISTEMA_GRUPO_SARA } from '@/lib/gobee/gobeeWalletConstants';
+import {
+  DEFAULT_CUENTAS_BANCARIAS,
+  type CuentaBancariaEmpresa,
+} from '@/lib/services/datosBancariosService';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireServerAuth(req);
-
-    const apiKey = process.env.DEUNA_API_KEY;
-    const apiSecret = process.env.DEUNA_API_SECRET;
-    if (!apiKey || !apiSecret) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'Deuna! Empresas no está configurado en el servidor (faltan DEUNA_API_KEY y/o DEUNA_API_SECRET).',
-        },
-        { status: 503 }
-      );
-    }
 
     const body = await req.json().catch(() => null);
     if (!body) {
@@ -29,6 +21,35 @@ export async function POST(req: NextRequest) {
 
     const { orderId, rideId, amountUsd, intentType = 'charge', description } = body;
     let numAmount = Number(amountUsd);
+
+    const apiKey = process.env.DEUNA_API_KEY;
+    const apiSecret = process.env.DEUNA_API_SECRET;
+    if (!apiKey || !apiSecret) {
+      const admin = createAdminClient();
+      const { data: globalParams } = await admin
+        .from('parametros_globales')
+        .select('indirectos_default')
+        .eq('id', 1)
+        .maybeSingle();
+      const rawParams = (globalParams?.indirectos_default as Record<string, unknown>) || {};
+      const bankAccounts =
+        Array.isArray(rawParams.cuentas_bancarias) && rawParams.cuentas_bancarias.length > 0
+          ? (rawParams.cuentas_bancarias as CuentaBancariaEmpresa[]).filter((c) => c.activa !== false)
+          : DEFAULT_CUENTAS_BANCARIAS;
+
+      const manualRef = `DEUNA-QR-${Date.now().toString().slice(-6)}`;
+      return NextResponse.json({
+        success: true,
+        fallbackMode: 'INSTITUTIONAL_QR',
+        transactionId: manualRef,
+        amountUsd: Number.isFinite(numAmount) && numAmount > 0 ? Number(numAmount.toFixed(2)) : 10,
+        treasury: TESORERIA_ECOSISTEMA_GRUPO_SARA,
+        bankAccounts,
+        status: 'PENDING_MANUAL_VOUCHER',
+        message:
+          'Escanea el Código QR Oficial configurado por administración o transfiere a la cuenta oficial e ingresa tu número de comprobante.',
+      });
+    }
 
     const admin = createAdminClient();
     if (typeof rideId === 'string' && rideId && intentType !== 'topup') {

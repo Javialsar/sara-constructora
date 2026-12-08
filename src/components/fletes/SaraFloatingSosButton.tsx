@@ -114,11 +114,38 @@ export function SaraFloatingSosButton({
 
     startEmergencyAudio();
 
+    // Transmisión silenciosa de coordenadas GPS cada 3 segundos hacia /admin/fletes
+    const gpsInterval = setInterval(() => {
+      const sendPing = (lat: number, lng: number) => {
+        fetch('/api/fletes/sos/telemetry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ride_id: fleteId || null,
+            lat,
+            lng,
+            recorded_at: new Date().toISOString(),
+          }),
+        }).catch(() => {});
+      };
+
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => sendPing(pos.coords.latitude, pos.coords.longitude),
+          () => sendPing(currentCoords[0], currentCoords[1]),
+          { enableHighAccuracy: true, timeout: 2500 }
+        );
+      } else {
+        sendPing(currentCoords[0], currentCoords[1]);
+      }
+    }, 3000);
+
     return () => {
       cancelled = true;
+      clearInterval(gpsInterval);
       stopEmergencyAudio();
     };
-  }, [sosActive, stopEmergencyAudio]);
+  }, [sosActive, stopEmergencyAudio, fleteId, currentCoords]);
 
   // Escuchar eventos en tiempo real para sincronizar SOS
   useEffect(() => {
@@ -189,12 +216,12 @@ export function SaraFloatingSosButton({
     } catch {}
   };
 
-  // Mantener presionado 2.5 segundos para disparar SOS
+  // Mantener presionado 2 segundos para disparar SOS ECU-911 de doble acción
   const handleTouchStart = () => {
     setIsPressing(true);
     setPressProgress(0);
     const startTime = Date.now();
-    const duration = 2500; // 2.5s
+    const duration = 2000; // 2.0s
 
     pressTimerRef.current = setInterval(() => {
       const elapsed = Date.now() - startTime;
@@ -235,7 +262,21 @@ export function SaraFloatingSosButton({
     setActiveAlertData(sosData);
     playSiren();
 
-    // Persistencia Zero-Trust en Backend para Central de Monitoreo 24/7 y ECU-911
+    // (a) Apertura del marcador telefónico nativo ECU-911 si no está en modo silencioso
+    if (typeof window !== 'undefined' && !silentMode) {
+      try {
+        const dialLink = document.createElement('a');
+        dialLink.href = 'tel:911';
+        dialLink.style.display = 'none';
+        document.body.appendChild(dialLink);
+        dialLink.click();
+        document.body.removeChild(dialLink);
+      } catch {
+        // Fallback silencioso si el navegador bloquea el esquema tel:
+      }
+    }
+
+    // (b) Persistencia Zero-Trust en Backend para Central de Monitoreo 24/7 (/admin/fletes) y ECU-911
     dispatchSosAlertAction({
       fleteId,
       userType,

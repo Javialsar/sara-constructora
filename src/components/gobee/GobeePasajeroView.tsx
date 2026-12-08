@@ -381,17 +381,13 @@ export default function GobeePasajeroView({
             </div>
 
             <div className="pt-2 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setWalletInitialAmt(10);
-                  setWalletOpen(true);
-                }}
-                className="min-h-[50px] px-6 rounded-full bg-black hover:bg-zinc-800 text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer"
+              <Link
+                href="/gobee/pasajero/billetera"
+                className="min-h-[50px] px-6 rounded-full bg-black hover:bg-zinc-800 text-white text-sm font-black inline-flex items-center gap-2"
               >
                 <Wallet className="w-4 h-4 text-[#FDBE3B]" />
                 <span>Abrir mi Billetera GoBee</span>
-              </button>
+              </Link>
               {initialUser ? (
                 <Link
                   href="/modulos/fletes?tab=viajes"
@@ -476,11 +472,15 @@ export default function GobeePasajeroView({
               },
               {
                 q: '¿Necesito descargar una aplicación pesada de la tienda?',
-                a: 'No. GoBee funciona al instante desde tu navegador y puedes instalarla en tu pantalla de inicio en 1 toque ocupando 0 MB de memoria.',
+                a: 'No es obligatorio. GoBee funciona al instante desde tu navegador (PWA Offline-First con 0 MB de instalación) y también cuenta con app nativa Android GoBee Ecuador para notificaciones instantáneas y GPS optimizado.',
               },
               {
                 q: `¿Cómo funciona el bono de +${firstPct}% en mi primera recarga?`,
-                a: `Al realizar tu primera recarga en cualquiera de los montos oficiales (${amountsLabel}), recibes tu saldo completo más +${firstPct}% adicional acreditado de forma automática en tu Billetera GoBee.`,
+                a: `Al realizar tu primera recarga en cualquiera de los montos oficiales (${amountsLabel}) mediante Tarjeta (Kushki/PayPhone), QR Deuna! o transferencia bancaria verificada, recibes el 100% en tu Saldo Recargado más +${firstPct}% adicional automático en tu Saldo Promocional para pagar viajes.`,
+              },
+              {
+                q: '¿Puedo enviar saldo a un familiar o amigo desde mi Billetera GoBee?',
+                a: 'Sí. Desde Mi Billetera puedes enviar tu Saldo Recargado a cualquier pasajero GoBee en Ecuador usando su número +593 y tu PIN de 4 dígitos, sin comisiones (límite diario de $50.00 USD). El Saldo Promocional es exclusivo para tus propios viajes.',
               },
             ].map((item, idx) => {
               const open = openFaq === idx;
@@ -491,6 +491,7 @@ export default function GobeePasajeroView({
                 >
                   <button
                     type="button"
+                    aria-expanded={open}
                     onClick={() => setOpenFaq(open ? -1 : idx)}
                     className="w-full min-h-[56px] px-5 py-4 flex items-center justify-between gap-4 text-left font-extrabold text-sm sm:text-base text-[#09090B] cursor-pointer"
                   >
@@ -499,11 +500,13 @@ export default function GobeePasajeroView({
                       className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
                     />
                   </button>
-                  {open && (
-                    <div className="px-5 pb-4 text-sm text-[#52525B] leading-relaxed">
-                      {item.a}
-                    </div>
-                  )}
+                  <div
+                    className={`px-5 text-sm text-[#52525B] leading-relaxed transition-all ${
+                      open ? 'pb-4 block' : 'pb-3 text-xs text-[#71717A] line-clamp-2'
+                    }`}
+                  >
+                    {item.a}
+                  </div>
                 </div>
               );
             })}
