@@ -211,7 +211,7 @@ export function GobeePassengerTopBar({
   return (
     <>
       {/* BARRA SUPERIOR FIJA (SIEMPRE VISIBLE EN MAPA Y BILLETERA · POR ENCIMA DE SOS) */}
-      <header className="h-14 sticky top-0 inset-x-0 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/90 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-[70] shrink-0">
+      <header className="h-14 fixed top-0 inset-x-0 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/90 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-[70]">
         {/* Izquierda: Menú Hamburguesa Independiente + Logo GoBee Cliente */}
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -285,6 +285,7 @@ export function GobeePassengerTopBar({
           )}
         </div>
       </header>
+      <div className="h-14 shrink-0" aria-hidden="true" />
 
       {/* DRAWER IZQUIERDO DEBAJO DE LA BARRA FIJA (top-14, z-[60] por encima del botón SOS) */}
       {menuOpen && (

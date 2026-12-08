@@ -798,7 +798,12 @@ export default function MiPerfilFletes() {
             fleteId: reqId,
             origen: latest.origen || 'Origen GPS',
             destino: latest.destino || 'Destino',
-            cliente: 'Cliente SARA',
+            cliente:
+              (latest.cliente_nombre && latest.cliente_nombre !== 'Cliente SARA'
+                ? latest.cliente_nombre
+                : null) ||
+              latest.clienteNombre ||
+              'Pasajero GoBee',
             material: latest.material || 'Servicio de Transporte',
             valorRef: Number(latest.tarifa) || 2.0,
             distanciaKm: Number(latest.distancia_km) || 1.5,

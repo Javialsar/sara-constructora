@@ -210,9 +210,39 @@ export async function GET(req: NextRequest) {
           })
         );
 
+    // Enriquecer cliente_nombre real desde wallets cuando falte en la fila
+    const missingClientIds = Array.from(
+      new Set(
+        compatibleRequests
+          .filter((r) => (!r.cliente_nombre || r.cliente_nombre === 'Cliente SARA') && r.cliente_id)
+          .map((r) => String(r.cliente_id))
+      )
+    );
+    const walletNameById = new Map<string, string>();
+    if (missingClientIds.length > 0) {
+      const { data: walletRows } = await admin
+        .from('wallets')
+        .select('user_id, full_name')
+        .in('user_id', missingClientIds);
+      for (const w of walletRows || []) {
+        if (w.user_id && w.full_name) {
+          walletNameById.set(String(w.user_id), String(w.full_name));
+        }
+      }
+    }
+
+    const enrichedRequests = compatibleRequests.map((r) => ({
+      ...r,
+      cliente_nombre:
+        (r.cliente_nombre && r.cliente_nombre !== 'Cliente SARA' ? r.cliente_nombre : null) ||
+        (r.cliente_id ? walletNameById.get(String(r.cliente_id)) : null) ||
+        r.cliente_nombre ||
+        'Pasajero GoBee',
+    }));
+
     return NextResponse.json({
       success: true,
-      requests: compatibleRequests,
+      requests: enrichedRequests,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error consultando despacho en vivo';
@@ -223,7 +253,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireServerAuth(req);
+    const auth = await requireServerAuth(req);
     const admin = createAdminClient();
     const body = await req.json().catch(() => null);
     if (!body || !body.origen || !body.destino) {
@@ -239,6 +269,16 @@ export async function POST(req: NextRequest) {
     }
 
     const codigoAcceso = String(body.codigoAcceso || Math.floor(1000 + Math.random() * 9000));
+
+    const meta = (auth.user.user_metadata || {}) as Record<string, unknown>;
+    const composedName = `${String(meta.nombre || '').trim()} ${String(meta.apellido || '').trim()}`.trim();
+    const resolvedClientName =
+      (typeof body.clienteNombre === 'string' && body.clienteNombre.trim() && body.clienteNombre.trim() !== 'Cliente SARA'
+        ? body.clienteNombre.trim()
+        : '') ||
+      String(meta.full_name || '').trim() ||
+      composedName ||
+      (auth.user.email ? auth.user.email.split('@')[0] : 'Pasajero GoBee');
 
     const { data: existing } = await admin
       .from('fletes_solicitudes')
@@ -263,6 +303,8 @@ export async function POST(req: NextRequest) {
 
     const extendedPayload: Record<string, unknown> = {
       ...basePayload,
+      cliente_id: auth.user.id,
+      cliente_nombre: resolvedClientName,
       ...(Array.isArray(body.coordsOrigen) && body.coordsOrigen.length === 2
         ? { origen_lat: Number(body.coordsOrigen[0]), origen_lng: Number(body.coordsOrigen[1]) }
         : {}),
@@ -282,13 +324,27 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error && error.message?.includes('column')) {
-      const retry = await admin
+      const minimalWithClient = {
+        ...basePayload,
+        cliente_nombre: resolvedClientName,
+      };
+      const retryWithName = await admin
         .from('fletes_solicitudes')
-        .insert(basePayload)
+        .insert(minimalWithClient)
         .select()
         .single();
-      inserted = retry.data;
-      error = retry.error;
+      if (!retryWithName.error) {
+        inserted = retryWithName.data;
+        error = null;
+      } else {
+        const retry = await admin
+          .from('fletes_solicitudes')
+          .insert(basePayload)
+          .select()
+          .single();
+        inserted = retry.data;
+        error = retry.error;
+      }
     }
 
     if (error) {

@@ -2932,6 +2932,31 @@ export default function SaraFletesEngine() {
           setPaymentSuccessToast(msg);
           setDriverToRate(null);
           resetViajeCliente();
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }
+          // Actualizar saldo en la barra superior fija inmediatamente tras pagar el viaje
+          fetch('/api/gobee/wallet', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(
+              (
+                data: {
+                  success?: boolean;
+                  wallet?: { passenger_recharge_balance?: number; passenger_promo_balance?: number };
+                } | null
+              ) => {
+                if (data?.success && data.wallet) {
+                  const tot = Number(
+                    (
+                      Number(data.wallet.passenger_recharge_balance || 0) +
+                      Number(data.wallet.passenger_promo_balance || 0)
+                    ).toFixed(2)
+                  );
+                  setClientWalletTotalUSD(tot);
+                }
+              }
+            )
+            .catch(() => {});
           setTimeout(() => setPaymentSuccessToast(null), 6000);
         }}
       />      {/* MODAL PASARELA DE PAGO DIGITAL: DATOS BANCARIOS DEL CONDUCTOR, QRS Y TARJETA */}
