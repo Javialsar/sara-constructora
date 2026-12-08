@@ -5,25 +5,16 @@ import {
   Zap, 
   Users, 
   Package, 
-  Clock, 
   ShieldCheck, 
-  Sparkles, 
-  CheckCircle2, 
-  ArrowRight,
+  Sparkles,
   Phone,
   User,
-  AlertCircle,
-  SlidersHorizontal,
-  ChevronDown,
-  ChevronUp
 } from 'lucide-react';
 import { 
   MODALIDADES_SARA_FLETES, 
   PRESETS_MANDADITOS,
   VehicleOptionUI,
-  MultimodalVerticalKey
 } from '@/lib/agents/fletes/saraFletesUXUIDesigner';
-import { SaraSmartBiddingSlider } from './SaraSmartBiddingSlider';
 
 interface SaraViajesMandaditosQuickOrderProps {
   modalidad: 'viajes' | 'mandaditos';
@@ -74,12 +65,12 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
   const [destinatarioTelefono, setDestinatarioTelefono] = useState<string>('0991234567');
   const [esUrgente, setEsUrgente] = useState<boolean>(false);
 
-  // Smart Bidding 2.0 (Modo inDrive opcional)
-  const [showSmartBidding, setShowSmartBidding] = useState<boolean>(false);
+  // Oferta editable inline (reemplaza acordeón Modo inDrive)
   const [customOffer, setCustomOffer] = useState<{
     contextKey: string;
     price: number;
   } | null>(null);
+  const [offerDraft, setOfferDraft] = useState<string>('');
 
   // Vehículo seleccionado actualmente
   const selectedVehicle = config.vehiculos.find(v => v.id === selectedVehicleId) || config.vehiculos[0];
@@ -91,13 +82,20 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
     let tarifa = v.tarifaBaseMinUSD;
 
     if (modalidad === 'viajes') {
-      const costoKm = v.id === 'MOTO_PASS' ? 0.35 : v.id === 'AUTO_PREMIUM' ? 0.65 : v.id === 'MINIVAN_PASS' ? 0.85 : 0.50;
-      const costoMin = v.id === 'MOTO_PASS' ? 0.05 : 0.10;
+      const costoKm = v.id === 'AUTO_PREMIUM' ? 0.65 : v.id === 'MINIVAN_PASS' ? 0.85 : 0.48;
+      const costoMin = v.id === 'AUTO_SEDAN' ? 0.08 : 0.10;
       const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (duracionEstimadaMin * costoMin);
       tarifa = Math.max(v.tarifaBaseMinUSD, subtotal);
     } else {
-      // Mandaditos
-      const costoKm = v.id === 'DELIVERY_MOTO' ? 0.40 : v.id === 'DELIVERY_CARGO_VAN' ? 0.75 : 0.55;
+      // Mandaditos (Moto, Moto Térmica, Auto, Pickup)
+      const costoKm =
+        v.id === 'DELIVERY_MOTO'
+          ? 0.40
+          : v.id === 'DELIVERY_MOTO_TERMICA'
+          ? 0.45
+          : v.id === 'DELIVERY_PICKUP'
+          ? 0.85
+          : 0.55;
       const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (esUrgente ? 0.50 : 0);
       tarifa = Math.max(v.tarifaBaseMinUSD, subtotal);
     }
@@ -158,7 +156,11 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
 
         <div
           className={`flex overflow-x-auto snap-x gap-2 pb-1 -mx-1 px-1 sm:grid ${
-            config.vehiculos.length <= 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-4'
+            config.vehiculos.length <= 2
+              ? 'sm:grid-cols-2'
+              : config.vehiculos.length === 3
+              ? 'sm:grid-cols-3'
+              : 'sm:grid-cols-4'
           } sm:overflow-visible sm:mx-0 sm:px-0 sm:pb-0`}
         >
           {config.vehiculos.map((v) => {
@@ -213,83 +215,130 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
         </div>
       </div>
 
-      {/* BOTÓN DE ACCIÓN PRINCIPAL DIRECTO BAJO LOS VEHÍCULOS (SIN STICKY QUE TAPE TARJETAS) */}
-      <div className="space-y-1.5">
-        <button
-          type="button"
-          disabled={isRequesting || !selectedVehicle}
-          onClick={handleConfirmar}
-          className={`w-full min-h-[48px] py-3 px-4 rounded-xl font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] ${
-            modalidad === 'viajes'
-              ? 'bg-[#FDBE3B] hover:bg-[#F5B024] text-[#111827] shadow-amber-500/20'
-              : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
-          } disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer`}
-        >
-          {isRequesting ? (
-            <>
-              <span className="animate-spin text-base">⏳</span>
-              <span>Buscando conductor...</span>
-            </>
-          ) : (
-            <>
-              <span className="truncate">{modalidad === 'viajes' ? 'Solicitar Viaje' : 'Pedir Mandadito'}</span>
-              {selectedVehicle && (
-                <span className="text-xs opacity-85 font-bold truncate max-w-[110px]">
-                  · {selectedVehicle.nombre}
+      {/* FILA ÚNICA: OFERTA EDITABLE INLINE + BOTÓN SOLICITAR VIAJE (SIN FLECHA NI ACORDEÓN) */}
+      {(() => {
+        const minFloor = Math.max(selectedVehicle?.tarifaBaseMinUSD ?? 1.25, +(tarifaCalculada * 0.75).toFixed(2));
+        const maxCeiling = +(Math.max(tarifaCalculada * 1.8, minFloor + 10)).toFixed(2);
+        const ratio = tarifaCalculada > 0 ? tarifaFinal / tarifaCalculada : 1;
+        const isEdited = customOfferPrice !== null && Math.abs(customOfferPrice - tarifaCalculada) >= 0.01;
+        const applyOffer = (nextVal: number) => {
+          const clamped = Math.min(maxCeiling, Math.max(minFloor, +nextVal.toFixed(2)));
+          setCustomOffer({ contextKey: offerContextKey, price: clamped });
+          setOfferDraft('');
+        };
+
+        return (
+          <div className="space-y-1.5">
+            <div className="flex items-stretch gap-2">
+              {/* Oferta editable: [ - ] $ monto [ + ] */}
+              <div className="flex items-center rounded-xl bg-slate-950 border border-slate-700/90 h-[48px] p-1 gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Reducir oferta"
+                  disabled={tarifaFinal <= minFloor + 0.001}
+                  onClick={() => applyOffer(tarifaFinal - 0.25)}
+                  className="w-9 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-black text-base flex items-center justify-center cursor-pointer"
+                >
+                  −
+                </button>
+                <label className="flex items-center px-1 text-[#FDBE3B] font-mono font-black text-sm">
+                  <span className="text-slate-400 mr-0.5 text-xs">$</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.25"
+                    min={minFloor}
+                    max={maxCeiling}
+                    aria-label="Tu oferta en dólares USD"
+                    value={offerDraft !== '' ? offerDraft : tarifaFinal.toFixed(2)}
+                    onFocus={() => setOfferDraft(tarifaFinal.toFixed(2))}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setOfferDraft(v);
+                      const parsed = Number(v);
+                      if (Number.isFinite(parsed) && parsed >= minFloor && parsed <= maxCeiling) {
+                        setCustomOffer({ contextKey: offerContextKey, price: +parsed.toFixed(2) });
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number(offerDraft);
+                      if (Number.isFinite(parsed) && parsed > 0) {
+                        applyOffer(parsed);
+                      } else {
+                        setOfferDraft('');
+                      }
+                    }}
+                    className="w-[56px] bg-transparent text-center font-mono tabular-nums font-black text-sm text-[#FDBE3B] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  aria-label="Aumentar oferta"
+                  disabled={tarifaFinal >= maxCeiling - 0.001}
+                  onClick={() => applyOffer(tarifaFinal + 0.25)}
+                  className="w-9 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-black text-base flex items-center justify-center cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+
+              {/* Botón CTA Principal SIN flecha */}
+              <button
+                type="button"
+                disabled={isRequesting || !selectedVehicle}
+                onClick={handleConfirmar}
+                className={`flex-1 min-h-[48px] py-3 px-4 rounded-xl font-black text-sm transition-all flex items-center justify-center gap-1.5 shadow-lg active:scale-[0.99] ${
+                  modalidad === 'viajes'
+                    ? 'bg-[#FDBE3B] hover:bg-[#F5B024] text-[#111827] shadow-amber-500/20'
+                    : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+                } disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer`}
+              >
+                {isRequesting ? (
+                  <>
+                    <span className="animate-spin text-base">⏳</span>
+                    <span>Buscando...</span>
+                  </>
+                ) : (
+                  <span className="truncate">
+                    {modalidad === 'viajes' ? 'Solicitar Viaje' : 'Pedir Mandadito'}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[10px] text-slate-400 px-1 font-medium gap-2">
+              <span className="flex items-center gap-1.5 truncate">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    ratio < 0.9 ? 'bg-rose-400' : ratio > 1.15 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                />
+                {ratio < 0.9
+                  ? 'Oferta baja (~55% aceptación)'
+                  : ratio > 1.15
+                  ? 'Prioridad Express (~98%)'
+                  : 'Tarifa justa (~92%) · Conductor recibe 88–90%'}
+              </span>
+              {isEdited ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomOffer(null);
+                    setOfferDraft('');
+                  }}
+                  className="text-[#FDBE3B] hover:underline font-bold shrink-0 cursor-pointer"
+                >
+                  Restablecer (${tarifaCalculada.toFixed(2)})
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 shrink-0 text-emerald-400 font-bold">
+                  <ShieldCheck className="w-3 h-3" /> Segura
                 </span>
               )}
-              <span className="bg-slate-950/20 px-2 py-0.5 rounded-lg font-mono font-black tabular-nums shrink-0 text-xs">
-                ${tarifaFinal.toFixed(2)}
-              </span>
-              <ArrowRight className="w-4 h-4 shrink-0" />
-            </>
-          )}
-        </button>
-
-        <div className="flex items-center justify-between text-[10px] text-slate-400 px-1 font-medium">
-          <span className="flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            Tarifa transparente
-          </span>
-          <span className="shrink-0">Conductor recibe 88–90%</span>
-        </div>
-      </div>
-
-      {/* TOGGLE SMART BIDDING 2.0 (MODO INDRIVE) */}
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setShowSmartBidding((prev) => !prev)}
-          aria-expanded={showSmartBidding}
-          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-950/70 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs font-bold text-slate-300 transition-colors flex items-center justify-between gap-2"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="truncate">Ajustar mi oferta (Modo inDrive)</span>
-            {customOfferPrice !== null && Math.abs(customOfferPrice - tarifaCalculada) >= 0.01 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-mono tabular-nums font-bold shrink-0">
-                ${tarifaFinal.toFixed(2)}
-              </span>
-            )}
-          </span>
-          {showSmartBidding ? (
-            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-          )}
-        </button>
-
-        {showSmartBidding && (
-          <SaraSmartBiddingSlider
-            suggestedPrice={tarifaCalculada}
-            currentPrice={tarifaFinal}
-            onChangePrice={(newPrice) =>
-              setCustomOffer({ contextKey: offerContextKey, price: newPrice })
-            }
-            compact
-          />
-        )}
-      </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CONTROLES ESPECÍFICOS SEGÚN VERTICAL */}
       {modalidad === 'viajes' ? (

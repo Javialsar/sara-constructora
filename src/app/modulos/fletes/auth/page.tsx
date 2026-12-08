@@ -51,6 +51,11 @@ import {
 } from '@/lib/gobee/gobeePromotionsCatalog';
 import { GOBEE_BRAND } from '@/lib/gobee/gobeeTypes';
 import { GobeeHexLogo } from '@/components/gobee/GobeeHexLogo';
+import {
+  DRIVER_VEHICLE_CATALOG,
+  getAllowedModalidadesForVehicle,
+  type DriverVehicleCategory,
+} from '@/lib/fletes/vehicleTaxonomy';
 import { speakGobeeText, unlockGobeeSpeech } from '@/components/gobee/WelcomeVoiceGreeting';
 
 const AUTOFILL_DARK_CLASS =
@@ -163,10 +168,11 @@ function GobeeAuthForm() {
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [placa, setPlaca] = useState('');
+  const [vehicleCategory, setVehicleCategory] = useState<DriverVehicleCategory>('AUTO_SEDAN');
   const [serviciosHabilitados, setServiciosHabilitados] = useState<string[]>([
     'viajes',
     'mandaditos',
-    'fletes',
+    'renta',
   ]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -479,6 +485,7 @@ function GobeeAuthForm() {
             telefono: telefono.trim() || '0990000000',
             userRole,
             placa: placa.trim().toUpperCase(),
+            vehicleCategory: isDriverMode ? vehicleCategory : undefined,
             serviciosHabilitados: isDriverMode ? serviciosHabilitados : undefined,
           }),
         });
@@ -921,33 +928,63 @@ function GobeeAuthForm() {
                   </div>
 
                   {isDriverMode && (
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Servicios que habilitarás con tu vehículo
-                      </span>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {[
-                          { id: 'viajes', label: 'Viajes' },
-                          { id: 'mandaditos', label: 'Mandaditos' },
-                          { id: 'fletes', label: 'Fletes' },
-                          { id: 'renta', label: 'Renta' },
-                        ].map((srv) => {
-                          const active = serviciosHabilitados.includes(srv.id);
-                          return (
-                            <button
-                              key={srv.id}
-                              type="button"
-                              onClick={() => toggleServicioRegistro(srv.id)}
-                              className={`min-h-[44px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-[#FDBE3B] border-[#FDBE3B] text-[#111827]'
-                                  : 'bg-[#090f1d] border-slate-800 text-slate-400'
-                              }`}
-                            >
-                              {srv.label}
-                            </button>
-                          );
-                        })}
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Tipo de vehículo (Normativa ANT)
+                        </span>
+                        <select
+                          required
+                          value={vehicleCategory}
+                          onChange={(e) => {
+                            const nextCat = e.target.value as DriverVehicleCategory;
+                            setVehicleCategory(nextCat);
+                            setServiciosHabilitados(getAllowedModalidadesForVehicle(nextCat));
+                          }}
+                          className="w-full min-h-[48px] px-3.5 bg-[#090f1d] border border-slate-800 rounded-2xl text-sm font-bold text-white focus:border-[#FDBE3B] focus:outline-none"
+                        >
+                          {DRIVER_VEHICLE_CATALOG.map((veh) => (
+                            <option key={veh.id} value={veh.id} className="bg-[#090f1d] text-white">
+                              {veh.label} ({veh.licenciaAnt})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Servicios compatibles con tu vehículo
+                        </span>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[
+                            { id: 'viajes', label: 'Viajes' },
+                            { id: 'mandaditos', label: 'Mandaditos' },
+                            { id: 'fletes', label: 'Fletes' },
+                            { id: 'renta', label: 'Renta' },
+                          ].map((srv) => {
+                            const allowed = getAllowedModalidadesForVehicle(vehicleCategory).includes(
+                              srv.id as 'viajes' | 'mandaditos' | 'fletes' | 'renta'
+                            );
+                            const active = allowed && serviciosHabilitados.includes(srv.id);
+                            return (
+                              <button
+                                key={srv.id}
+                                type="button"
+                                disabled={!allowed}
+                                onClick={() => allowed && toggleServicioRegistro(srv.id)}
+                                className={`min-h-[44px] rounded-xl text-[11px] font-bold border transition-colors ${
+                                  !allowed
+                                    ? 'bg-slate-950/40 border-slate-800/50 text-slate-600 cursor-not-allowed line-through'
+                                    : active
+                                    ? 'bg-[#FDBE3B] border-[#FDBE3B] text-[#111827] cursor-pointer'
+                                    : 'bg-[#090f1d] border-slate-800 text-slate-400 cursor-pointer'
+                                }`}
+                              >
+                                {srv.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   )}

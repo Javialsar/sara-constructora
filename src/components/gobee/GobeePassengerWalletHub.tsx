@@ -30,7 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import type { GobeeInitialSessionUser } from '@/lib/gobee/getGobeeServerSession';
-import { GobeePublicNavbar, GobeePublicFooter } from './GobeePublicNavbar';
+import { GobeePublicFooter } from './GobeePublicNavbar';
+import { GobeePassengerTopBar } from './GobeePassengerTopBar';
 
 interface WalletState {
   user_id: string;
@@ -188,6 +189,22 @@ export default function GobeePassengerWalletHub({
   useEffect(() => {
     loadWalletData();
   }, [loadWalletData]);
+
+  // Enfoque automático según parámetro ?tab=recargar|promociones|historial|referidos desde el menú hamburguesa
+  useEffect(() => {
+    if (loading || typeof window === 'undefined') return;
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'recargar' && initialUser) {
+      setRechargeStep(1);
+      setRechargeModalOpen(true);
+    } else if (tab === 'promociones') {
+      document.getElementById('sec-promociones')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (tab === 'referidos') {
+      document.getElementById('sec-referidos')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (tab === 'historial') {
+      document.getElementById('sec-historial')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [loading, initialUser]);
 
   const cashbackProgress = useMemo(() => {
     const milestone = Math.max(1, Number(rules.cashback_spend_milestone || 50));
@@ -347,19 +364,27 @@ export default function GobeePassengerWalletHub({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#09090B] font-sans antialiased selection:bg-[#FDBE3B] selection:text-[#111827]">
-      <GobeePublicNavbar initialUser={initialUser} activeSection="pasajero" theme="light" />
+    <div className="min-h-screen bg-[#FAFAFA] text-[#09090B] font-sans antialiased selection:bg-[#FDBE3B] selection:text-[#111827] flex flex-col">
+      {/* BARRA SUPERIOR FIJA COMPARTIDA CON EL MAPA (SIEMPRE VISIBLE CON SALDO Y MENÚ ≡) */}
+      <GobeePassengerTopBar
+        userName={initialUser?.name || initialUser?.email || ''}
+        isAuthenticated={Boolean(initialUser)}
+        externalBalanceUSD={
+          wallet ? wallet.passenger_recharge_balance + wallet.passenger_promo_balance : null
+        }
+        activeRoute="wallet"
+      />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8 flex-1">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <Link
-              href="/gobee/pasajero"
+              href="/modulos/fletes"
               className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#52525B] hover:text-[#09090B] min-h-[44px]"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Volver a GoBee Pasajero</span>
+              <span>Volver al Mapa de Viajes</span>
             </Link>
             <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-[#09090B]">
               Mi Billetera GoBee
@@ -489,7 +514,7 @@ export default function GobeePassengerWalletHub({
             </section>
 
             {/* Barra de Progreso de Cashback */}
-            <section className="rounded-3xl bg-[#111827] text-white p-6 sm:p-7 space-y-4">
+            <section id="sec-promociones" className="scroll-mt-20 rounded-3xl bg-[#111827] text-white p-6 sm:p-7 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <Sparkles className="w-5 h-5 text-[#FDBE3B]" />
@@ -525,7 +550,7 @@ export default function GobeePassengerWalletHub({
             {/* ============================================================== */}
             {/* BLOQUE 4: INVITA Y GANA $1.00 USD (REFERIDOS)                  */}
             {/* ============================================================== */}
-            <section className="rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
+            <section id="sec-referidos" className="scroll-mt-20 rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div className="space-y-1.5">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-black uppercase">
@@ -603,7 +628,7 @@ export default function GobeePassengerWalletHub({
             {/* ============================================================== */}
             {/* BLOQUE 5: HISTORIAL UNIFICADO (2 PESTAÑAS)                     */}
             {/* ============================================================== */}
-            <section className="rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
+            <section id="sec-historial" className="scroll-mt-20 rounded-3xl bg-white border border-black/10 p-6 sm:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-4">
                 <div className="flex items-center gap-2">
                   <History className="w-5 h-5 text-[#D97706]" />

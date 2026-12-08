@@ -48,7 +48,7 @@ import { SaraDriverRatingModal } from '@/components/fletes/SaraDriverRatingModal
 import SaraFreightPaymentGatewayModal from '@/components/fletes/SaraFreightPaymentGatewayModal';
 import { SaraFletesExitConfirmModal } from '@/components/fletes/SaraFletesExitConfirmModal';
 import { executeGobeeExit } from '@/lib/gobee/gobeeExitVoice';
-import { GobeePassengerMobileMenu } from '@/components/gobee/GobeePassengerMobileMenu';
+import { GobeePassengerTopBar } from '@/components/gobee/GobeePassengerTopBar';
 import { SaraDriverSecurityModal, DriverSecurityProfile } from '@/components/fletes/SaraDriverSecurityModal';
 import { SaraActiveTripCard } from '@/components/fletes/SaraActiveTripCard';
 import { SaraFletesWizard, DESTINOS_FRECUENTES } from '@/components/fletes/SaraFletesWizard';
@@ -636,8 +636,17 @@ export default function SaraFletesEngine() {
     };
 
     supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (data?.session?.user) syncAuthUser(data.session.user);
+      })
+      .catch(() => {});
+
+    supabase.auth
       .getUser()
-      .then(({ data }) => syncAuthUser(data?.user ?? null))
+      .then(({ data }) => {
+        if (data?.user) syncAuthUser(data.user);
+      })
       .catch(() => {});
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -660,16 +669,17 @@ export default function SaraFletesEngine() {
       }
       try {
         const supabase = createClient();
-        const { data } = await supabase.auth.getUser();
-        if (data?.user) {
-          const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+        const { data: sessData } = await supabase.auth.getSession();
+        const resolvedUser = sessData?.session?.user || (await supabase.auth.getUser()).data?.user || null;
+        if (resolvedUser) {
+          const meta = (resolvedUser.user_metadata || {}) as Record<string, unknown>;
           const resolvedName =
             String(meta.full_name || meta.nombre || meta.name || '').trim() ||
-            (data.user.email ? data.user.email.split('@')[0] : 'Pasajero GoBee');
+            (resolvedUser.email ? resolvedUser.email.split('@')[0] : 'Pasajero GoBee');
           const resolvedPhone = String(meta.telefono || meta.phone || '').trim() || undefined;
           const verified = {
-            id: data.user.id,
-            email: data.user.email || '',
+            id: resolvedUser.id,
+            email: resolvedUser.email || '',
             name: resolvedName,
             phone: resolvedPhone,
           };
@@ -2142,93 +2152,18 @@ export default function SaraFletesEngine() {
     <div className="h-[100dvh] w-screen bg-slate-950 font-sans flex flex-col text-slate-100 overflow-hidden select-none">
       <ModuloIntroSplash modulo="fletes" />
 
-      {/* TOPBAR ULTRA-COMPACTA & ERGONÓMICA */}
-      <header className="h-16 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-4 flex justify-between items-center z-30 shrink-0 gap-2">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <GobeeBrandBadge role="Cliente" theme="dark" />
-          <div className="hidden lg:block">
-            <SaraNetworkStatusPill />
-          </div>
-        </div>
-
-        {/* Acciones de sesión del cliente + Menú Móvil Billetera/Promos/Historial */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {authUser ? (
-            <>
-              <GobeePassengerMobileMenu
-                userName={authUser.name}
-                onOpenQuickWallet={() => setIsClientWalletOpen(true)}
-              />
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-bold text-slate-200">
-                <span className="w-5 h-5 rounded-full bg-[#FDBE3B] text-[#111827] font-black text-[10px] flex items-center justify-center uppercase">
-                  {authUser.name.charAt(0)}
-                </span>
-                <span className="max-w-[110px] truncate">{authUser.name.split(' ')[0]}</span>
-              </span>
-            </>
-          ) : (
-            <Link
-              href={`/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
-                `/modulos/fletes?resumeRide=1&tab=${serviceType}`
-              )}`}
-              onClick={() => {
-                if (destinationText) {
-                  saveGobeePendingRide({
-                    serviceType,
-                    originText,
-                    destinationText,
-                    originPoint,
-                    destinationPoint,
-                    vehicleType,
-                    proposedPrice,
-                    material,
-                    weight,
-                  });
-                }
-              }}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-xs font-black transition-colors"
-            >
-              <span>Ingresar · Bono</span>
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsExitModalOpen(true)}
-            className="min-h-[44px] text-slate-300 hover:text-white text-xs px-3 py-1.5 rounded-xl border border-slate-700 hover:border-slate-500 bg-slate-950/60 font-bold transition-colors cursor-pointer"
-          >
-            Salir
-          </button>
-        </div>
-      </header>
-
-      {/* BARRA RÁPIDA VISIBLE DEL PASAJERO (Recargar · Promociones · Historial) */}
-      {authUser && (
-        <div className="bg-slate-950/95 border-b border-slate-800/80 px-3 py-1.5 flex items-center justify-between gap-2 z-20 shrink-0 overflow-x-auto">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Link
-              href="/gobee/pasajero/billetera"
-              className="min-h-[34px] px-3 py-1 rounded-full bg-[#FDBE3B] hover:bg-[#F59E0B] text-[#111827] text-[11px] font-black inline-flex items-center gap-1 shrink-0"
-            >
-              <span>+ Recargar</span>
-            </Link>
-            <Link
-              href="/gobee/pasajero/billetera"
-              className="min-h-[34px] px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
-            >
-              <span>Promociones</span>
-            </Link>
-            <Link
-              href="/gobee/pasajero/billetera"
-              className="min-h-[34px] px-3 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
-            >
-              <span>Historial</span>
-            </Link>
-          </div>
-          <span className="text-[11px] font-bold text-slate-400 truncate">
-            {authUser.name.split(' ')[0]}
-          </span>
-        </div>
-      )}
+      {/* BARRA SUPERIOR FIJA CON MENÚ HAMBURGUESA INDEPENDIENTE + SALDO SIEMPRE VISIBLE + SALIR */}
+      <GobeePassengerTopBar
+        userName={authUser?.name || ''}
+        isAuthenticated={Boolean(authUser)}
+        externalBalanceUSD={clientWalletTotalUSD}
+        activeRoute="map"
+        onOpenQuickWallet={() => setIsClientWalletOpen(true)}
+        onRequestExit={() => setIsExitModalOpen(true)}
+        authEntryHref={`/modulos/fletes/auth?rol=cliente&intent=iniciar_viaje&next=${encodeURIComponent(
+          `/modulos/fletes?resumeRide=1&tab=${serviceType}`
+        )}`}
+      />
 
       {/* ÁREA MAP-AS-CANVAS (100% VIEWPORT DINÁMICO CON CONTROLES FLOTANTES) */}
       <div className="relative flex-1 min-h-0 w-full overflow-hidden">

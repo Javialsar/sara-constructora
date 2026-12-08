@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireServerAuth } from '@/lib/auth/serverAuthGuard';
+import { isRequestCompatibleWithDriver } from '@/lib/fletes/vehicleTaxonomy';
 
 export const dynamic = 'force-dynamic';
 
@@ -191,9 +192,27 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
+    const driverVehicleCategory = String(
+      auth.user.user_metadata?.vehicle_category || auth.user.user_metadata?.tipo_vehiculo || ''
+    ).trim();
+    const driverEnabledServices = Array.isArray(auth.user.user_metadata?.servicios_habilitados)
+      ? (auth.user.user_metadata.servicios_habilitados as string[])
+      : null;
+
+    const compatibleRequests = auth.isAdmin
+      ? data || []
+      : (data || []).filter((reqRow) =>
+          isRequestCompatibleWithDriver({
+            driverVehicleCategory: driverVehicleCategory || null,
+            driverEnabledServices,
+            requestModalidad: reqRow.vertical || reqRow.modalidad || null,
+            requestVehicleId: reqRow.tipo_vehiculo || null,
+          })
+        );
+
     return NextResponse.json({
       success: true,
-      requests: data || [],
+      requests: compatibleRequests,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error consultando despacho en vivo';

@@ -26,28 +26,19 @@ export const MODALIDADES_SARA_FLETES: Record<MultimodalVerticalKey, ModalidadCon
     key: 'viajes',
     label: 'Viajes',
     emoji: '🚕',
-    descripcionCorta: 'Movilidad urbana rápida, segura y económica en autos o motos.',
+    descripcionCorta: 'Movilidad urbana rápida, segura y económica en autos, SUV o minivan.',
     colorTheme: 'text-amber-400',
     accentBg: 'bg-amber-500',
     vehiculos: [
-      {
-        id: 'MOTO_PASS',
-        nombre: 'Moto Pasajero',
-        subtitulo: 'Rápida, económica y esquiva atascos',
-        icono: '🏍️',
-        capacidadTexto: '1 pasajero • Casco incluido',
-        tarifaBaseMinUSD: 1.25,
-        tiempoLlegadaMinutos: 3,
-        popular: true
-      },
       {
         id: 'AUTO_SEDAN',
         nombre: 'Auto Sedán',
         subtitulo: 'Cómodo, con A/C y maletero',
         icono: '🚗',
         capacidadTexto: 'Hasta 4 pasajeros',
-        tarifaBaseMinUSD: 1.75,
-        tiempoLlegadaMinutos: 4
+        tarifaBaseMinUSD: 1.50,
+        tiempoLlegadaMinutos: 4,
+        popular: true
       },
       {
         id: 'AUTO_PREMIUM',
@@ -264,7 +255,6 @@ export function isVehicleAllowedForModalidad(
 
   const isMoto = code.includes('MOTO') || code.includes('DELIVERY_MOTO');
   const isPassenger =
-    isMoto ||
     code.includes('AUTO') ||
     code.includes('SEDAN') ||
     code.includes('TAXI') ||
@@ -281,8 +271,8 @@ export function isVehicleAllowedForModalidad(
     code.includes('CAMABAJA') ||
     code.includes('PLATAFORMA');
 
-  if (modalidad === 'mandaditos') return isMoto;
-  if (modalidad === 'viajes') return isPassenger && !isHeavyOrCargo;
+  if (modalidad === 'mandaditos') return isMoto || code.includes('DELIVERY_') || code.includes('AUTO') || code.includes('PICKUP');
+  if (modalidad === 'viajes') return isPassenger && !isHeavyOrCargo && !isMoto;
   if (modalidad === 'fletes') return isHeavyOrCargo;
   return true;
 }

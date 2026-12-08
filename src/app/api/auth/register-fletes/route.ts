@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase-server';
 import { grantWelcomeFreeRideBonusServerOnly } from '@/app/actions/gobeeEcosystemWalletActions';
+import {
+  getAllowedModalidadesForVehicle,
+  getDriverVehicleSpec,
+} from '@/lib/fletes/vehicleTaxonomy';
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,6 +16,7 @@ export async function POST(req: NextRequest) {
       telefono,
       userRole = 'transportista',
       placa,
+      vehicleCategory = 'AUTO_SEDAN',
       empresa,
       serviciosHabilitados,
     } = body;
@@ -53,6 +58,23 @@ export async function POST(req: NextRequest) {
 
     const adminClient = await createSupabaseAdminClient();
 
+    const vehicleSpec = getDriverVehicleSpec(vehicleCategory);
+    const allowedMods = getAllowedModalidadesForVehicle(vehicleSpec.id);
+    const filteredServicios =
+      userRole === 'transportista'
+        ? (Array.isArray(serviciosHabilitados) && serviciosHabilitados.length > 0
+            ? serviciosHabilitados
+                .map((s: unknown) => String(s).toLowerCase())
+                .filter((s: string) => allowedMods.includes(s as (typeof allowedMods)[number]))
+            : allowedMods)
+        : undefined;
+    const finalServicios =
+      userRole === 'transportista'
+        ? filteredServicios && filteredServicios.length > 0
+          ? filteredServicios
+          : allowedMods
+        : undefined;
+
     // 2. Crear usuario con confirmación de correo automática en Supabase Auth
     const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
       email: cleanEmail,
@@ -71,12 +93,9 @@ export async function POST(req: NextRequest) {
         telefono: cleanTelefono,
         phone: cleanTelefono,
         placa: userRole === 'transportista' ? cleanPlaca : undefined,
-        servicios_habilitados:
-          userRole === 'transportista' && Array.isArray(serviciosHabilitados) && serviciosHabilitados.length > 0
-            ? serviciosHabilitados.map(String)
-            : userRole === 'transportista'
-            ? ['viajes', 'mandaditos', 'fletes']
-            : undefined,
+        vehicle_category: userRole === 'transportista' ? vehicleSpec.id : undefined,
+        tipo_vehiculo: userRole === 'transportista' ? vehicleSpec.id : undefined,
+        servicios_habilitados: finalServicios,
         empresa: cleanEmpresa || undefined,
         role: userRole,
         rol: userRole,
