@@ -418,25 +418,19 @@ export function AdminGobeeWelcomeThemePanel({
             Vista Previa Móvil en Vivo
           </p>
           <div className="rounded-[32px] border-4 border-zinc-900 bg-[#FFFDF7] overflow-hidden shadow-xl max-w-[320px] mx-auto">
-            <div className="bg-gradient-to-b from-[#6CC6FF] to-[#FFFDF7]">
-              {/* Cabecera Fija Oficial Llave GoBee */}
+            <div className="bg-[#FFFDF7]">
+              {/* Cabecera Fija Oficial Llave GoBee (100% ancho y alto) */}
               <img
                 src="/gobee/welcome/gobee-key-header.jpg"
                 alt="Cabecera oficial GoBee"
-                className="w-full h-auto block object-contain"
+                className="w-full h-28 block object-fill"
               />
-              {/* Fotografía Dinámica de Temporada debajo (+20% y acople automático sin recortes) */}
-              <div className="relative h-28 overflow-hidden bg-white border-y border-amber-200/60">
-                <img
-                  src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-25 pointer-events-none"
-                />
+              {/* Fotografía Dinámica de Temporada debajo (100% ancho y alto) */}
+              <div className="relative h-28 overflow-hidden bg-white">
                 <img
                   src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
                   alt="Preview temporada"
-                  className="relative z-[1] w-full h-full object-contain object-center"
+                  className="w-full h-full block object-fill"
                 />
               </div>
             </div>
