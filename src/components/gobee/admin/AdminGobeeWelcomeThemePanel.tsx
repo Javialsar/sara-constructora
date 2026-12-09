@@ -420,13 +420,15 @@ export function AdminGobeeWelcomeThemePanel({
           <div className="rounded-[32px] border-4 border-zinc-900 bg-[#FFFDF7] overflow-hidden shadow-xl max-w-[320px] mx-auto">
             <div className="bg-[#FFFDF7]">
               {/* Cabecera Fija Oficial Llave GoBee (100% ancho y alto) */}
-              <img
-                src="/gobee/welcome/gobee-key-header.jpg"
-                alt="Cabecera oficial GoBee"
-                className="w-full h-28 block object-fill"
-              />
-              {/* Fotografía Dinámica de Temporada debajo (100% ancho y alto) */}
-              <div className="relative h-28 overflow-hidden bg-white">
+              <div className="w-full h-28 overflow-hidden">
+                <img
+                  src="/gobee/welcome/gobee-key-header.jpg"
+                  alt="Cabecera oficial GoBee"
+                  className="w-full h-full block object-fill"
+                />
+              </div>
+              {/* Fotografía Dinámica de Temporada debajo (100% ancho y alto de extremo a extremo) */}
+              <div className="relative h-28 overflow-hidden border-b border-amber-200/70">
                 <img
                   src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
                   alt="Preview temporada"

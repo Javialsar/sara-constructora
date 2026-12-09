@@ -193,17 +193,17 @@ export function GobeePassengerWelcomeScreen({
 
   return (
     <div className="h-[100dvh] sm:min-h-[100dvh] sm:h-auto w-full bg-gradient-to-b from-[#FFFDF7] via-[#FFFDF7] to-[#FFF6D6] text-[#111827] flex flex-col items-center justify-center sm:py-6 overflow-hidden">
-      <div className="w-full max-w-[430px] h-[100dvh] sm:h-auto sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col justify-between overflow-hidden relative">
+      <div className="w-full max-w-[430px] h-[100dvh] sm:h-auto sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col overflow-hidden relative">
         {/* ================================================================ */}
-        {/* 1. CABECERA FIJA OFICIAL GOBEE (100% ANCHO) + FOTO TEMPORADA     */}
+        {/* 1. CABECERA FIJA OFICIAL GOBEE + FOTO TEMPORADA (100% ANCHO×ALTO)*/}
         {/* ================================================================ */}
-        <div className="relative w-full shrink-0 overflow-hidden bg-[#FFFDF7]">
-          {/* Bloque Superior FIJO: Identidad Oficial GoBee de borde a borde */}
-          <div className="relative w-full">
+        <div className="relative w-full shrink-0 overflow-hidden">
+          {/* Bloque Superior FIJO: llena 100% ancho y 100% alto sin franjas laterales */}
+          <div className="relative w-full h-[21.5dvh] min-h-[152px] max-h-[192px] sm:h-[188px] overflow-hidden">
             <img
               src="/gobee/welcome/gobee-key-header.jpg"
               alt="GoBee · Tu viaje seguro y placentero"
-              className="w-full h-[148px] sm:h-[168px] block object-fill"
+              className="w-full h-full block object-fill"
             />
             {/* Saludo discreto según hora del sistema */}
             <div className="absolute top-2 right-2.5 z-10">
@@ -213,8 +213,8 @@ export function GobeePassengerWelcomeScreen({
             </div>
           </div>
 
-          {/* Bloque Intermedio DINÁMICO: llena el 100% del ancho y alto sin bordes laterales */}
-          <div className="relative w-full h-[132px] sm:h-[148px] overflow-hidden bg-white">
+          {/* Bloque Intermedio DINÁMICO: llena 100% ancho y 100% alto de extremo a extremo */}
+          <div className="relative w-full h-[18.5dvh] min-h-[128px] max-h-[156px] sm:h-[148px] overflow-hidden border-b border-amber-200/70">
             <img
               src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
               alt={activeTheme.name || 'Temporada GoBee'}
@@ -234,7 +234,7 @@ export function GobeePassengerWelcomeScreen({
         {/* ================================================================ */}
         {/* 2. CARRUSEL TIPO PERSIANA (DERECHA → IZQUIERDA · CADA 2 SEG)     */}
         {/* ================================================================ */}
-        <div className="px-4 pt-2.5 pb-1 shrink-0 flex flex-col justify-center">
+        <div className="px-4 pt-2.5 pb-1 shrink-0 flex flex-col">
           {/* Encabezado pill dorado dinámico */}
           <div className="flex items-center justify-center gap-2 mb-2">
             <span className="h-[2px] flex-1 bg-gradient-to-r from-transparent to-[#FDBE3B]" />
@@ -368,13 +368,13 @@ export function GobeePassengerWelcomeScreen({
         </div>
 
         {/* ================================================================ */}
-        {/* 3. BOTÓN PRINCIPAL INICIAR SESIÓN + CREAR CUENTA + PANAL INFERIOR */}
+        {/* 3. BOTÓN INICIAR SESIÓN (SUBIDO) + FRANJA INFERIOR PANAL COLMENA */}
         {/* ================================================================ */}
-        <div className="relative flex-1 px-4 pt-1.5 pb-11 flex flex-col justify-start space-y-1.5">
+        <div className="relative z-10 px-4 pt-2 pb-1 space-y-1 shrink-0">
           <button
             type="button"
             onClick={() => onStartLogin()}
-            className="w-full min-h-[48px] px-4 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-[15px] shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
+            className="w-full min-h-[46px] px-4 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-[15px] shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
           >
             <span className="inline-flex items-center gap-3">
               <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center">
@@ -389,41 +389,53 @@ export function GobeePassengerWelcomeScreen({
           <button
             type="button"
             onClick={() => onStartRegister()}
-            className="w-full min-h-[32px] rounded-full text-xs font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
+            className="w-full min-h-[30px] rounded-full text-xs font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
           >
             ¿Eres nuevo en GoBee?{' '}
             <span className="text-[#B45309] underline underline-offset-2">
               Crear Cuenta Gratis
             </span>
           </button>
+        </div>
 
-          {/* Decoración inferior completa: Panal de colmena + estela + abejita */}
+        {/* Franja inferior visible de Panal de Colmena + Estela Abejita GoBee */}
+        <div className="relative w-full flex-1 min-h-[46px] sm:h-[54px] overflow-hidden pointer-events-none mt-auto">
+          {/* Panal de colmena dorado completo en esquina inferior izquierda */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 430 58"
-            preserveAspectRatio="none"
-            className="absolute bottom-0 inset-x-0 w-full h-12 pointer-events-none"
+            viewBox="0 0 210 80"
+            className="absolute bottom-0 left-0 w-44 h-16"
           >
-            <polygon points="18,12 34,21 34,39 18,48 2,39 2,21" fill="#FDBE3B" opacity="0.88" stroke="#FFFDF7" strokeWidth="2" />
-            <polygon points="52,18 68,27 68,45 52,54 36,45 36,27" fill="#F59E0B" opacity="0.82" stroke="#FFFDF7" strokeWidth="2" />
-            <polygon points="86,28 102,37 102,55 86,64 70,55 70,37" fill="#FCD34D" opacity="0.75" stroke="#FFFDF7" strokeWidth="2" />
-            <polygon points="35,44 51,53 51,71 35,80 19,71 19,53" fill="#FDBE3B" opacity="0.7" stroke="#FFFDF7" strokeWidth="2" />
+            <polygon points="22,6 42,17 42,39 22,50 2,39 2,17" fill="#FDBE3B" stroke="#FFFDF7" strokeWidth="2.5" />
+            <polygon points="64,6 84,17 84,39 64,50 44,39 44,17" fill="#F59E0B" opacity="0.88" stroke="#FFFDF7" strokeWidth="2.5" />
+            <polygon points="43,41 63,52 63,74 43,85 23,74 23,52" fill="#FBBF24" stroke="#FFFDF7" strokeWidth="2.5" />
+            <polygon points="85,41 105,52 105,74 85,85 65,74 65,52" fill="#FCD34D" opacity="0.85" stroke="#FFFDF7" strokeWidth="2.5" />
+            <polygon points="127,41 147,52 147,74 127,85 107,74 107,52" fill="#FDE68A" opacity="0.7" stroke="#FFFDF7" strokeWidth="2.5" />
+            <polygon points="1,41 21,52 21,74 1,85 -19,74 -19,52" fill="#F59E0B" stroke="#FFFDF7" strokeWidth="2.5" />
+          </svg>
+
+          {/* Estela punteada + Abejita inferior derecha */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 220 56"
+            className="absolute bottom-1 right-3 w-44 h-12"
+          >
             <path
-              d="M115 44 Q 210 18, 305 38 T 378 24"
+              d="M8 46 Q 92 14, 168 32"
               fill="none"
               stroke="#F59E0B"
-              strokeWidth="2.2"
-              strokeDasharray="6 5"
+              strokeOpacity="0.65"
+              strokeWidth="2"
+              strokeDasharray="5 5"
               strokeLinecap="round"
-              opacity="0.7"
             />
-            <g transform="translate(376, 6)">
-              <ellipse cx="10" cy="8" rx="5" ry="7" fill="#FFFFFF" stroke="#111827" strokeWidth="1.5" transform="rotate(-22 10 8)" />
-              <ellipse cx="16" cy="7" rx="4.5" ry="6.5" fill="#FFFFFF" stroke="#111827" strokeWidth="1.5" transform="rotate(14 16 7)" />
-              <ellipse cx="15" cy="16" rx="9.5" ry="7.5" fill="#FDBE3B" stroke="#111827" strokeWidth="1.7" />
-              <path d="M11 9 C 10 14, 10 18, 11 23" stroke="#111827" strokeWidth="2" fill="none" />
-              <path d="M16 9 C 15 14, 15 18, 16 23" stroke="#111827" strokeWidth="2" fill="none" />
-              <circle cx="21" cy="14.5" r="1.3" fill="#111827" />
+            <g transform="translate(172, 12) scale(0.85)">
+              <ellipse cx="14" cy="10" rx="6" ry="9" fill="#FFFFFF" stroke="#111827" strokeWidth="1.8" transform="rotate(-22 14 10)" />
+              <ellipse cx="21" cy="9" rx="5.5" ry="8.5" fill="#FFFFFF" stroke="#111827" strokeWidth="1.8" transform="rotate(14 21 9)" />
+              <ellipse cx="19" cy="20" rx="12" ry="9" fill="#FDBE3B" stroke="#111827" strokeWidth="2" />
+              <path d="M14 12 C 12 17, 12 23, 14 28" stroke="#111827" strokeWidth="2.4" fill="none" />
+              <path d="M20 11 C 18 17, 18 23, 20 29" stroke="#111827" strokeWidth="2.4" fill="none" />
+              <circle cx="26.5" cy="18.5" r="1.5" fill="#111827" />
             </g>
           </svg>
         </div>
