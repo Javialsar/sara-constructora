@@ -858,12 +858,27 @@ export default function MiPerfilFletes() {
         const fallbackDriverCoords = driverLocationRef.current;
 
         let isNew = false;
+        let stopsChanged = false;
         setIncomingRequest((prev: any) => {
           if (
             prev &&
             (prev.fleteId === reqId ||
               (latest.codigo_acceso && prev.codigoAcceso === latest.codigo_acceso && prev.origen === latest.origen))
           ) {
+            const prevStopSig = Array.isArray(prev.paradas)
+              ? prev.paradas.map((s: GobeeTripStop) => `${s.id}:${s.status}:${s.lat}:${s.lng}`).join('|')
+              : '';
+            const nextStopSig = latestParadas
+              .map((s: GobeeTripStop) => `${s.id}:${s.status}:${s.lat}:${s.lng}`)
+              .join('|');
+            if (nextStopSig !== prevStopSig) {
+              stopsChanged = true;
+              return {
+                ...prev,
+                paradas: latestParadas,
+                detourProposal: latestDetour,
+              };
+            }
             return prev;
           }
           isNew = true;
@@ -896,6 +911,10 @@ export default function MiPerfilFletes() {
             codigoAcceso: latest.codigo_acceso || '',
           };
         });
+
+        if (stopsChanged && !isNew) {
+          setActiveTripStops(latestParadas);
+        }
 
         if (isNew) {
           setTripAccepted(false);
@@ -1247,14 +1266,33 @@ export default function MiPerfilFletes() {
     }
   };
 
-  // Sincronizar ruta vial precisa + pasos de navegación giro a giro SIEMPRE que cambie origen o destino (cero calles obsoletas)
+  // Sincronizar ruta vial precisa + pasos de navegación giro a giro SIEMPRE que cambie origen, destino o paradas intermedias
+  const activeRouteStopsSig = (
+    activeTripStops.length > 0
+      ? activeTripStops
+      : Array.isArray(incomingRequest?.paradas)
+      ? (incomingRequest.paradas as GobeeTripStop[])
+      : []
+  )
+    .filter((s) => s.status !== 'rejected' && Number.isFinite(s.lat) && Number.isFinite(s.lng))
+    .map((s) => `${Number(s.lat).toFixed(5)},${Number(s.lng).toFixed(5)}`)
+    .join(';');
+
   useEffect(() => {
     if (!incomingRequest?.coordsOrigen || !incomingRequest?.coordsDestino) return;
     const orig = incomingRequest.coordsOrigen;
     const dest = incomingRequest.coordsDestino;
-    const routeKey = `${Number(orig[0]).toFixed(5)},${Number(orig[1]).toFixed(5)}->${Number(dest[0]).toFixed(5)},${Number(dest[1]).toFixed(5)}`;
+    const effectiveStops: GobeeTripStop[] = (
+      activeTripStops.length > 0
+        ? activeTripStops
+        : Array.isArray(incomingRequest?.paradas)
+        ? (incomingRequest.paradas as GobeeTripStop[])
+        : []
+    ).filter((s) => s.status !== 'rejected' && Number.isFinite(s.lat) && Number.isFinite(s.lng));
 
-    if (navRouteKeyRef.current === routeKey && navSteps.length > 0) return;
+    const routeKey = `${Number(orig[0]).toFixed(5)},${Number(orig[1]).toFixed(5)}->[${activeRouteStopsSig}]->${Number(dest[0]).toFixed(5)},${Number(dest[1]).toFixed(5)}`;
+
+    if (navRouteKeyRef.current === routeKey && (navSteps.length > 0 || effectiveStops.length > 0)) return;
     navRouteKeyRef.current = routeKey;
 
     // Limpiar pasos anteriores inmediatamente para no narrar jamás calles de un viaje previo
@@ -1263,25 +1301,55 @@ export default function MiPerfilFletes() {
     setRemainingMetersToTurn(0);
 
     let cancelled = false;
-    SaraFreightRoutingService.calcularRutaMasCorta(
-      { nombre: incomingRequest.origen || 'Punto de Carga', lat: orig[0], lng: orig[1] },
-      { nombre: incomingRequest.destino || 'Punto de Descarga', lat: dest[0], lng: dest[1] }
-    ).then((ruta) => {
-      if (cancelled || !ruta) return;
-      if (ruta.pasosNavegacion && ruta.pasosNavegacion.length > 0) {
-        setNavSteps(ruta.pasosNavegacion);
-        setActiveNavStepIndex(0);
-        setRemainingMetersToTurn(ruta.pasosNavegacion[0].distanciaMetros || 0);
-      }
-      if (ruta.coordenadasRuta && ruta.coordenadasRuta.length > 0) {
-        setIncomingRequest((prev: any) => prev ? {
-          ...prev,
-          coordenadasRuta: ruta.coordenadasRuta,
-          distanciaKm: ruta.distanciaKm,
-          duracionMinutos: ruta.duracionMinutos
-        } : prev);
-      }
-    }).catch((e) => console.warn('Error calculando ruta para conductor:', e));
+    if (effectiveStops.length > 0) {
+      SaraFreightRoutingService.calcularRutaMultiParada(
+        [Number(orig[0]), Number(orig[1])],
+        effectiveStops.map((s) => ({ lat: s.lat, lng: s.lng })),
+        [Number(dest[0]), Number(dest[1])]
+      )
+        .then((multi) => {
+          if (cancelled || !multi) return;
+          if (multi.coordenadasRuta && multi.coordenadasRuta.length > 0) {
+            setIncomingRequest((prev: any) =>
+              prev
+                ? {
+                    ...prev,
+                    coordenadasRuta: multi.coordenadasRuta,
+                    distanciaKm: multi.distanciaKm,
+                    duracionMinutos: multi.duracionMinutos,
+                  }
+                : prev
+            );
+          }
+        })
+        .catch((e) => console.warn('Error calculando ruta multiparada para conductor:', e));
+    } else {
+      SaraFreightRoutingService.calcularRutaMasCorta(
+        { nombre: incomingRequest.origen || 'Punto de Carga', lat: orig[0], lng: orig[1] },
+        { nombre: incomingRequest.destino || 'Punto de Descarga', lat: dest[0], lng: dest[1] }
+      )
+        .then((ruta) => {
+          if (cancelled || !ruta) return;
+          if (ruta.pasosNavegacion && ruta.pasosNavegacion.length > 0) {
+            setNavSteps(ruta.pasosNavegacion);
+            setActiveNavStepIndex(0);
+            setRemainingMetersToTurn(ruta.pasosNavegacion[0].distanciaMetros || 0);
+          }
+          if (ruta.coordenadasRuta && ruta.coordenadasRuta.length > 0) {
+            setIncomingRequest((prev: any) =>
+              prev
+                ? {
+                    ...prev,
+                    coordenadasRuta: ruta.coordenadasRuta,
+                    distanciaKm: ruta.distanciaKm,
+                    duracionMinutos: ruta.duracionMinutos,
+                  }
+                : prev
+            );
+          }
+        })
+        .catch((e) => console.warn('Error calculando ruta para conductor:', e));
+    }
 
     return () => {
       cancelled = true;
@@ -1290,7 +1358,8 @@ export default function MiPerfilFletes() {
     incomingRequest?.coordsOrigen?.[0],
     incomingRequest?.coordsOrigen?.[1],
     incomingRequest?.coordsDestino?.[0],
-    incomingRequest?.coordsDestino?.[1]
+    incomingRequest?.coordsDestino?.[1],
+    activeRouteStopsSig,
   ]);
 
   // Transmisión continua de telemetría GPS real del conductor (Radar + Cliente + PostgreSQL)

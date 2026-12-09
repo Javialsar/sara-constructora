@@ -269,7 +269,7 @@ export default function SaraFletesEngine() {
   const userLocationRef = useRef<[number, number] | null>(null);
   const originPointRef = useRef<GeocodedPoint | null>(null);
   const destinationPointRef = useRef<GeocodedPoint | null>(null);
-  const [mapClickMode, setMapClickMode] = useState<'origen' | 'destino' | null>(null);
+  const [mapClickMode, setMapClickMode] = useState<'origen' | 'destino' | 'parada' | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState<number>(1500);
 
   // Sincronizar referencias y persistir última posición GPS (Dead Reckoning Offline-First)
@@ -2153,27 +2153,11 @@ export default function SaraFletesEngine() {
     setOriginText(nombrePunto);
 
     if (destinationPointRef.current) {
-      setIsCalculatingRoute(true);
-      try {
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(newPoint, destinationPointRef.current);
-        setRutaCalculada(ruta);
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          weight,
-          vehicleType,
-          material
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
-      } catch (err) {
-        console.error('Error recalculando ruta al arrastrar origen:', err);
-      } finally {
-        setIsCalculatingRoute(false);
-      }
+      await recalculateRouteWithStops(newPoint, intermediateStopsRef.current, destinationPointRef.current);
     }
   };
 
-  // Manejador de arrastre manual de Punto de Descarga (Destino)
+  // Manejador de arrastre manual de Punto de Descarga (Destino) — conserva paradas intermedias
   const handleDestinationDragEnd = async (lat: number, lng: number) => {
     destLockedByMapRef.current = true;
     const exactLat = +lat.toFixed(5);
@@ -2182,39 +2166,92 @@ export default function SaraFletesEngine() {
       nombre: `Punto exacto (${exactLat}, ${exactLng})`,
       lat: exactLat,
       lng: exactLng,
-      ciudad: destinationPoint?.ciudad || 'Cariamanga',
-      provincia: destinationPoint?.provincia || 'Loja'
+      ciudad: destinationPoint?.ciudad || originPointRef.current?.ciudad || 'Ecuador',
+      provincia: destinationPoint?.provincia || originPointRef.current?.provincia || 'Ecuador'
     };
     setDestinationPoint(newPoint);
     destinationPointRef.current = newPoint;
 
     if (originPointRef.current) {
-      setIsCalculatingRoute(true);
-      try {
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(originPointRef.current, newPoint);
-        setRutaCalculada(ruta);
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          weight,
-          vehicleType,
-          material
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
-      } catch (err) {
-        console.error('Error recalculando ruta al arrastrar destino:', err);
-      } finally {
-        setIsCalculatingRoute(false);
-      }
+      await recalculateRouteWithStops(originPointRef.current, intermediateStopsRef.current, newPoint);
     }
 
     SaraFreightRoutingService.reverseGeocodificar(exactLat, exactLng).then((dir) => {
       destLockedByMapRef.current = true;
-      if (dir) {
-        setDestinationText(dir);
-      } else {
-        setDestinationText(`Punto exacto (${exactLat}, ${exactLng})`);
+      const finalLabel = dir || `Punto exacto (${exactLat}, ${exactLng})`;
+      setDestinationText(finalLabel);
+      setDestinationPoint((prev) => (prev ? { ...prev, nombre: finalLabel } : prev));
+      if (destinationPointRef.current) {
+        destinationPointRef.current = { ...destinationPointRef.current, nombre: finalLabel };
       }
+    });
+  };
+
+  // Agregar parada intermedia tocando directamente el mapa o la ruta
+  const handleAddStopFromMap = async (lat: number, lng: number) => {
+    if (intermediateStopsRef.current.length >= routingConfig.maxIntermediateStops) {
+      setMapClickMode(null);
+      return;
+    }
+    const exactLat = +lat.toFixed(5);
+    const exactLng = +lng.toFixed(5);
+    const stopId = `stop_map_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newStop: GobeeTripStop = {
+      id: stopId,
+      address: `Parada en mapa (${exactLat}, ${exactLng})`,
+      lat: exactLat,
+      lng: exactLng,
+      addedMidTrip: false,
+      status: 'accepted',
+      extraFeeUSD: routingConfig.stopExtraFeeUSD,
+      requestedAt: new Date().toISOString(),
+    };
+    const nextStops = [...intermediateStopsRef.current, newStop];
+    intermediateStopsRef.current = nextStops;
+    setIntermediateStops(nextStops);
+    setMapClickMode(null);
+    setIsAddingStopOpen(false);
+    setStopSearchText('');
+    setStopSuggestions([]);
+    setBottomSheetLevel('half');
+
+    if (originPointRef.current && destinationPointRef.current) {
+      await recalculateRouteWithStops(originPointRef.current, nextStops, destinationPointRef.current);
+    }
+
+    SaraFreightRoutingService.reverseGeocodificar(exactLat, exactLng).then((dir) => {
+      if (!dir) return;
+      setIntermediateStops((prev) => {
+        const updated = prev.map((s) => (s.id === stopId ? { ...s, address: dir } : s));
+        intermediateStopsRef.current = updated;
+        return updated;
+      });
+    });
+  };
+
+  // Arrastrar un pin de parada intermedia (P1, P2...) para precisión
+  const handleStopDragEnd = async (stopId: string, lat: number, lng: number) => {
+    const exactLat = +lat.toFixed(5);
+    const exactLng = +lng.toFixed(5);
+    const nextStops = intermediateStopsRef.current.map((s) =>
+      s.id === stopId
+        ? { ...s, lat: exactLat, lng: exactLng, address: `Parada ajustada (${exactLat}, ${exactLng})` }
+        : s
+    );
+    intermediateStopsRef.current = nextStops;
+    setIntermediateStops(nextStops);
+
+    if (originPointRef.current && destinationPointRef.current) {
+      await recalculateRouteWithStops(originPointRef.current, nextStops, destinationPointRef.current);
+    }
+
+    SaraFreightRoutingService.reverseGeocodificar(exactLat, exactLng).then((dir) => {
+      if (!dir) return;
+      setIntermediateStops((prev) => {
+        const updated = prev.map((s) => (s.id === stopId ? { ...s, address: dir } : s));
+        intermediateStopsRef.current = updated;
+        return updated;
+      });
     });
   };
 
@@ -2226,6 +2263,8 @@ export default function SaraFletesEngine() {
     } else if (mapClickMode === 'destino') {
       handleDestinationDragEnd(lat, lng);
       setMapClickMode(null);
+    } else if (mapClickMode === 'parada') {
+      handleAddStopFromMap(lat, lng);
     }
   };
 
@@ -2611,6 +2650,7 @@ export default function SaraFletesEngine() {
             }
             onOriginDragEnd={handleOriginDragEnd}
             onDestinationDragEnd={handleDestinationDragEnd}
+            onStopDragEnd={!activeFreight ? handleStopDragEnd : undefined}
             onMapClick={handleMapClick}
             paradasCoords={
               activeFreight
@@ -2632,8 +2672,10 @@ export default function SaraFletesEngine() {
             <span className="text-sm">📍</span>
             <span>
               {mapClickMode === 'origen'
-                ? 'Haz clic exactamente en tu punto de recogida en el mapa'
-                : 'Haz clic en el mapa para ubicar tu destino'}
+                ? 'Toca exactamente tu punto de recogida en el mapa'
+                : mapClickMode === 'parada'
+                ? `Toca el mapa o la ruta para ubicar la Parada P${intermediateStops.length + 1}`
+                : 'Toca en el mapa para ubicar tu destino exacto'}
             </span>
             <button
               type="button"
@@ -3286,20 +3328,33 @@ export default function SaraFletesEngine() {
                             ))}
 
                             {intermediateStops.length < routingConfig.maxIntermediateStops && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsAddingStopOpen((prev) => !prev);
-                                  if (bottomSheetLevel === 'peek') setBottomSheetLevel('half');
-                                }}
-                                className="inline-flex items-center gap-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-500/60 text-sky-300 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-mono tabular-nums"
-                              >
-                                <span>
-                                  {isAddingStopOpen
-                                    ? 'Cancelar parada'
-                                    : `+ Parada (+$${routingConfig.stopExtraFeeUSD.toFixed(2)})`}
-                                </span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsAddingStopOpen((prev) => !prev);
+                                    if (bottomSheetLevel === 'peek') setBottomSheetLevel('half');
+                                  }}
+                                  className="inline-flex items-center gap-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-500/60 text-sky-300 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-mono tabular-nums"
+                                >
+                                  <span>
+                                    {isAddingStopOpen
+                                      ? 'Cancelar parada'
+                                      : `+ Parada (+$${routingConfig.stopExtraFeeUSD.toFixed(2)})`}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsAddingStopOpen(false);
+                                    setMapClickMode('parada');
+                                    setBottomSheetLevel('peek');
+                                  }}
+                                  className="inline-flex items-center gap-1 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <span>📍 Pin en mapa</span>
+                                </button>
+                              </>
                             )}
                           </div>
 
@@ -3318,9 +3373,46 @@ export default function SaraFletesEngine() {
                                   type="text"
                                   value={stopSearchText}
                                   onChange={(e) => handleStopInputChange(e.target.value)}
+                                  onKeyDown={async (e) => {
+                                    if (e.key === 'Enter' && stopSearchText.trim().length >= 3) {
+                                      e.preventDefault();
+                                      if (stopSuggestions.length > 0) {
+                                        handleAddIntermediateStop(stopSuggestions[0]);
+                                      } else {
+                                        const refPt = originPointRef.current
+                                          ? ([originPointRef.current.lat, originPointRef.current.lng] as [number, number])
+                                          : userLocation || undefined;
+                                        const pt = await SaraFreightRoutingService.geocodificarDireccion(stopSearchText.trim(), refPt);
+                                        if (pt) {
+                                          handleAddIntermediateStop({
+                                            id: `geo_stop_${Date.now()}`,
+                                            titulo: pt.nombre || stopSearchText.trim(),
+                                            subtitulo: pt.ciudad || 'Ecuador',
+                                            lat: pt.lat,
+                                            lng: pt.lng,
+                                            ciudad: pt.ciudad || 'Ecuador',
+                                            provincia: pt.provincia || 'Ecuador',
+                                            tipo: 'geo',
+                                          });
+                                        }
+                                      }
+                                    }
+                                  }}
                                   placeholder="Buscar comercio, farmacia o calle de parada..."
                                   className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none font-semibold"
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsAddingStopOpen(false);
+                                    setMapClickMode('parada');
+                                    setBottomSheetLevel('peek');
+                                  }}
+                                  title="Ubicar parada tocando el mapa"
+                                  className="shrink-0 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[10px] font-bold px-2 py-1 rounded-lg cursor-pointer"
+                                >
+                                  🗺️ Mapa
+                                </button>
                                 {stopSearchText && (
                                   <button
                                     type="button"
@@ -3381,6 +3473,8 @@ export default function SaraFletesEngine() {
                         duracionEstimadaMin={rutaCalculada?.duracionMinutos || 9}
                         origenNombre={originText || 'Mi ubicación GPS'}
                         destinoNombre={destinationText || 'Destino seleccionado'}
+                        paradasCount={intermediateStops.length}
+                        stopExtraFeeUSD={routingConfig.stopExtraFeeUSD}
                         isRequesting={false}
                         onRequestConfirm={async (params) => {
                           const selectedVehCategory: CategoriaVehiculo =
@@ -3388,10 +3482,8 @@ export default function SaraFletesEngine() {
                               ? (params.vehiculoId as CategoriaVehiculo)
                               : vehicleType;
 
-                          const stopsExtraFee = +(
-                            intermediateStops.length * routingConfig.stopExtraFeeUSD
-                          ).toFixed(2);
-                          const finalTarifaUSD = +(params.tarifaUSD + stopsExtraFee).toFixed(2);
+                          // params.tarifaUSD ya incluye el recargo de paradas mostrado al pasajero en vivo
+                          const finalTarifaUSD = +params.tarifaUSD.toFixed(2);
 
                           // Interceptar si el pasajero entró al mapa sin autenticarse
                           const verifiedUser = await ensureAuthenticatedPassenger({
@@ -3531,7 +3623,7 @@ export default function SaraFletesEngine() {
                         onUseGpsOrigin={handleUsarMiUbicacionComoOrigen}
                         onMarkOriginOnMap={() => setMapClickMode(mapClickMode === 'origen' ? null : 'origen')}
                         onMarkDestOnMap={() => setMapClickMode(mapClickMode === 'destino' ? null : 'destino')}
-                        mapClickMode={mapClickMode}
+                        mapClickMode={mapClickMode === 'parada' ? null : mapClickMode}
                         originSuggestions={originSuggestions}
                         destinationSuggestions={destinationSuggestions}
                         showOriginSuggestions={showOriginSuggestions}

@@ -94,6 +94,7 @@ export interface SaraFletesMapProps {
   onConfirmPrecisionPin?: (lat: number, lng: number) => void;
   onCancelPrecisionPin?: () => void;
   paradasCoords?: GobeeTripStop[];
+  onStopDragEnd?: (stopId: string, lat: number, lng: number) => void;
 }
 
 // Generadores de Iconos L.divIcon personalizados para evitar problemas de assets externos
@@ -116,23 +117,23 @@ const crearIconoPunto = (tipo: 'origen' | 'destino' | 'usuario', modalidad?: str
   const isPassenger = modalidad === 'viajes' || modalidad === 'mandaditos';
   const color = tipo === 'origen' ? '#10b981' : '#f59e0b';
   const texto = tipo === 'origen' ? (isPassenger ? '📍' : 'A') : (isPassenger ? '🏁' : 'B');
-  const label = tipo === 'origen' ? (isPassenger ? 'RECOGIDA' : 'CARGA') : (isPassenger ? 'DESTINO' : 'DESCARGA');
+  const label = tipo === 'origen' ? (isPassenger ? 'RECOGIDA' : 'CARGA') : (isPassenger ? '✥ DESTINO' : '✥ DESCARGA');
 
   return L.divIcon({
     className: `sara-map-marker-${tipo}`,
     html: `
-      <div style="display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.45)); cursor: grab; user-select: none; -webkit-user-drag: none; pointer-events: none;">
-        <div style="background: ${color}; color: #ffffff; font-weight: 900; font-size: 14px; width: 36px; height: 36px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; border: 3px solid #ffffff; box-shadow: 0 4px 10px rgba(0,0,0,0.35); pointer-events: none;">
-          <span style="transform: rotate(45deg); pointer-events: none;">${texto}</span>
+      <div style="display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 5px 10px rgba(0,0,0,0.45)); cursor: grab; user-select: none; -webkit-user-drag: none; touch-action: none;">
+        <div style="background: ${color}; color: #ffffff; font-weight: 900; font-size: 16px; width: 42px; height: 42px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; border: 3px solid #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
+          <span style="transform: rotate(45deg);">${texto}</span>
         </div>
-        <div style="margin-top: 3px; background: #0f172a; color: ${color}; font-size: 9px; font-weight: 800; padding: 2px 7px; border-radius: 6px; border: 1.5px solid ${color}; letter-spacing: 0.5px; white-space: nowrap; box-shadow: 0 3px 6px rgba(0,0,0,0.5); pointer-events: none;">
+        <div style="margin-top: 3px; background: #0f172a; color: ${color}; font-size: 9.5px; font-weight: 900; padding: 2px 8px; border-radius: 7px; border: 1.5px solid ${color}; letter-spacing: 0.4px; white-space: nowrap; box-shadow: 0 3px 6px rgba(0,0,0,0.5);">
           ${label}
         </div>
       </div>
     `,
-    iconSize: [38, 52],
-    iconAnchor: [19, 48],
-    popupAnchor: [0, -48]
+    iconSize: [52, 62],
+    iconAnchor: [26, 56],
+    popupAnchor: [0, -56]
   });
 };
 
@@ -820,9 +821,45 @@ export default function SaraFletesMap({
   precisionPinMode = false,
   onConfirmPrecisionPin,
   onCancelPrecisionPin,
-  paradasCoords = []
+  paradasCoords = [],
+  onStopDragEnd
 }: SaraFletesMapProps) {
   const [activeLayer, setActiveLayer] = useState<MapLayerType>('google_streets');
+
+  // Iconos memoizados para que Leaflet NO destruya el nodo DOM durante el arrastre táctil móvil
+  const userMarkerIcon = useMemo(() => crearIconoPunto('usuario'), []);
+  const originMarkerIcon = useMemo(() => crearIconoPunto('origen', tipoModalidad), [tipoModalidad]);
+  const destMarkerIcon = useMemo(() => crearIconoPunto('destino', tipoModalidad), [tipoModalidad]);
+
+  const validParadas = useMemo(
+    () =>
+      paradasCoords.filter(
+        (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.status !== 'rejected'
+      ),
+    [paradasCoords]
+  );
+
+  const stopIcons = useMemo(() => {
+    const palette = ['#06b6d4', '#a855f7', '#f59e0b', '#ec4899'];
+    return validParadas.map((_, idx) => {
+      const accent = palette[idx % palette.length];
+      return L.divIcon({
+        className: `gobee-stop-pin-${idx + 1}`,
+        html: `
+          <div style="display:flex;flex-direction:column;align-items:center;cursor:grab;user-select:none;touch-action:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.45));">
+            <div style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9999px;background:#0f172a;color:${accent};border:3px solid ${accent};font-weight:900;font-size:12px;box-shadow:0 4px 10px rgba(0,0,0,0.4);">
+              P${idx + 1}
+            </div>
+            <div style="margin-top:2px;background:#0f172a;color:#ffffff;font-size:8.5px;font-weight:800;padding:1px 6px;border-radius:5px;border:1px solid ${accent};white-space:nowrap;">
+              PARADA ${idx + 1}
+            </div>
+          </div>
+        `,
+        iconSize: [52, 50],
+        iconAnchor: [26, 26],
+      });
+    });
+  }, [validParadas.length]);
 
   // Vehículos 100% reales sincronizados desde telemetría GPS (cero desplazamiento browniano ficticio)
   const vehiculosAnimados = vehiculosCercanos;
@@ -878,7 +915,7 @@ export default function SaraFletesMap({
 
         {/* 1. Marcador de Mi Ubicación Actual (GPS) */}
         {userLocation && (
-          <Marker position={userLocation} icon={crearIconoPunto('usuario')}>
+          <Marker position={userLocation} icon={userMarkerIcon}>
             <Popup>
               <div className="text-xs p-1 text-slate-800">
                 <p className="font-bold text-blue-600 flex items-center gap-1">
@@ -897,9 +934,10 @@ export default function SaraFletesMap({
         {origenCoords && (
           <Marker
             position={origenCoords}
-            icon={crearIconoPunto('origen', tipoModalidad)}
+            icon={originMarkerIcon}
             draggable={Boolean(onOriginDragEnd)}
             autoPan={true}
+            zIndexOffset={600}
             eventHandlers={{
               dragend: (e) => {
                 const marker = e.target;
@@ -922,35 +960,41 @@ export default function SaraFletesMap({
           </Marker>
         )}
 
-        {/* 2.9 Marcadores de Paradas Intermedias */}
-        {paradasCoords
-          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.status !== 'rejected')
-          .map((parada, idx) => (
-            <Marker
-              key={parada.id || `stop-pin-${idx}`}
-              position={[parada.lat, parada.lng]}
-              icon={L.divIcon({
-                className: 'gobee-stop-pin',
-                html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fbbf24;border:2px solid #fbbf24;font-weight:900;font-size:11px;box-shadow:0 4px 10px rgba(0,0,0,0.35);">P${idx + 1}</div>`,
-                iconSize: [28, 28],
-                iconAnchor: [14, 14],
-              })}
-            >
-              <Tooltip direction="top" offset={[0, -16]} opacity={0.95} interactive={false}>
-                <div className="text-[11px] font-bold text-slate-900 bg-amber-100 px-2 py-0.5 rounded shadow pointer-events-none">
-                  🛑 Parada {idx + 1}: {parada.address}
-                </div>
-              </Tooltip>
-            </Marker>
-          ))}
+        {/* 2.9 Marcadores de Paradas Intermedias (Arrastrables para precisión) */}
+        {validParadas.map((parada, idx) => (
+          <Marker
+            key={parada.id || `stop-pin-${idx}`}
+            position={[parada.lat, parada.lng]}
+            icon={stopIcons[idx]}
+            draggable={Boolean(onStopDragEnd)}
+            autoPan={true}
+            zIndexOffset={650}
+            eventHandlers={{
+              dragend: (e) => {
+                const marker = e.target;
+                if (marker && onStopDragEnd) {
+                  const latLng = marker.getLatLng();
+                  onStopDragEnd(parada.id, latLng.lat, latLng.lng);
+                }
+              },
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -24]} opacity={0.95} interactive={false}>
+              <div className="text-[11px] font-bold text-slate-900 bg-amber-100 px-2 py-0.5 rounded shadow pointer-events-none">
+                🛑 Parada {idx + 1}: {parada.address}{onStopDragEnd ? ' (Arrastra para ajustar)' : ''}
+              </div>
+            </Tooltip>
+          </Marker>
+        ))}
 
         {/* 3. Marcador Punto de Descarga/Destino - Con Arrastre Manual Interactivo */}
         {destinoCoords && (
           <Marker
             position={destinoCoords}
-            icon={crearIconoPunto('destino', tipoModalidad)}
+            icon={destMarkerIcon}
             draggable={Boolean(onDestinationDragEnd)}
             autoPan={true}
+            zIndexOffset={700}
             eventHandlers={{
               dragend: (e) => {
                 const marker = e.target;
@@ -963,9 +1007,9 @@ export default function SaraFletesMap({
               }
             }}
           >
-            <Tooltip direction="top" offset={[0, -48]} opacity={0.95} interactive={false}>
+            <Tooltip direction="top" offset={[0, -54]} opacity={0.95} interactive={false}>
               <div className="text-[11px] font-bold text-amber-800 bg-white px-2 py-0.5 rounded shadow pointer-events-none">
-                🚩 Punto de Descarga (Arrastra a la calle exacta)
+                🏁 Destino (Arrastra el pin amarillo al sitio exacto)
               </div>
             </Tooltip>
           </Marker>

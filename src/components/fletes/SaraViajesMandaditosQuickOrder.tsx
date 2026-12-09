@@ -28,6 +28,8 @@ interface SaraViajesMandaditosQuickOrderProps {
   duracionEstimadaMin: number;
   origenNombre: string;
   destinoNombre: string;
+  paradasCount?: number;
+  stopExtraFeeUSD?: number;
   memoriaInsights?: string[];
   isRequesting: boolean;
   onRequestConfirm: (params: {
@@ -48,6 +50,8 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
   duracionEstimadaMin,
   origenNombre,
   destinoNombre,
+  paradasCount = 0,
+  stopExtraFeeUSD = 0.40,
   memoriaInsights = [],
   isRequesting,
   onRequestConfirm
@@ -125,9 +129,10 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
   // Vehículo seleccionado actualmente
   const selectedVehicle =
     vehiculosDisponibles.find((v) => v.id === selectedVehicleId) || vehiculosDisponibles[0];
-  const offerContextKey = `${modalidad}:${selectedVehicle?.id ?? ''}`;
+  const offerContextKey = `${modalidad}:${selectedVehicle?.id ?? ''}:${paradasCount}:${distanciaKm.toFixed(1)}`;
+  const stopsExtraFeeTotal = +(Math.max(0, paradasCount) * Math.max(0, stopExtraFeeUSD)).toFixed(2);
 
-  // Cálculo de tarifa dinámica para la tarjeta seleccionada
+  // Cálculo de tarifa dinámica para la tarjeta seleccionada (incluye recargo por paradas intermedias)
   const calcularTarifaVehiculo = (v: LiveVehicleOption): number => {
     const d = Math.max(0.5, distanciaKm);
     let tarifa = v.tarifaBaseMinUSD;
@@ -143,8 +148,8 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
           : 0.48;
       const costoMin =
         typeof v.costoMinUSD === 'number' ? v.costoMinUSD : v.id === 'AUTO_SEDAN' ? 0.08 : 0.10;
-      const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (duracionEstimadaMin * costoMin);
-      tarifa = Math.max(v.tarifaBaseMinUSD, subtotal);
+      const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (duracionEstimadaMin * costoMin) + stopsExtraFeeTotal;
+      tarifa = Math.max(v.tarifaBaseMinUSD + stopsExtraFeeTotal, subtotal);
     } else {
       // Mandaditos (Moto, Moto Térmica, Auto, Pickup o personalizados)
       const costoKm =
@@ -157,8 +162,8 @@ export const SaraViajesMandaditosQuickOrder: React.FC<SaraViajesMandaditosQuickO
           : v.id === 'DELIVERY_PICKUP'
           ? 0.85
           : 0.55;
-      const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (esUrgente ? 0.50 : 0);
-      tarifa = Math.max(v.tarifaBaseMinUSD, subtotal);
+      const subtotal = v.tarifaBaseMinUSD + (d * costoKm) + (esUrgente ? 0.50 : 0) + stopsExtraFeeTotal;
+      tarifa = Math.max(v.tarifaBaseMinUSD + stopsExtraFeeTotal, subtotal);
     }
 
     return +tarifa.toFixed(2);

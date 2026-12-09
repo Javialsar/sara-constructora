@@ -667,6 +667,14 @@ export async function POST(req: NextRequest) {
       ? { ...coreExtendedPayload, ciudad }
       : coreExtendedPayload;
 
+    // Persistir paradas intermedias ANTES del insert para evitar condición de carrera con el radar del conductor
+    if (sanitizedParadas.length > 0) {
+      await saveTripAdjustment(admin, codigoAcceso, (curr) => ({
+        ...curr,
+        paradas: sanitizedParadas,
+      })).catch(() => {});
+    }
+
     let { data: inserted, error } = await admin
       .from('fletes_solicitudes')
       .insert(extendedPayload)
@@ -709,13 +717,6 @@ export async function POST(req: NextRequest) {
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-    }
-
-    if (sanitizedParadas.length > 0) {
-      await saveTripAdjustment(admin, codigoAcceso, (curr) => ({
-        ...curr,
-        paradas: sanitizedParadas,
-      })).catch(() => {});
     }
 
     return NextResponse.json({
