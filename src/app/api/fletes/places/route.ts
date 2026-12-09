@@ -413,7 +413,66 @@ export async function GET(req: NextRequest) {
       }
     })();
 
-    await Promise.all([overpassPromise, nominatimPromise]);
+    // 3. Google Places API (New) when GOOGLE_MAPS_API_KEY / GOOGLE_PLACES_API_KEY is configured
+    const googlePlacesPromise = (async () => {
+      const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_PLACES_API_KEY;
+      if (!apiKey) return;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const bodyPayload: Record<string, unknown> = {
+          textQuery: q,
+          languageCode: 'es',
+          regionCode: 'EC',
+          maxResultCount: 8,
+        };
+        if (hasCoords) {
+          bodyPayload.locationBias = {
+            circle: {
+              center: { latitude: latParam, longitude: lngParam },
+              radius: explicitCity ? 50000.0 : 25000.0,
+            },
+          };
+        }
+        const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask':
+              'places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName',
+          },
+          body: JSON.stringify(bodyPayload),
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (!res.ok) return;
+        const json = await res.json();
+        const places = Array.isArray(json?.places) ? json.places : [];
+        for (const p of places) {
+          const lat = Number(p?.location?.latitude);
+          const lng = Number(p?.location?.longitude);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const dist = hasCoords ? Math.round(haversineMeters(latParam, lngParam, lat, lng)) : null;
+          results.push({
+            id: `gplace-${p.id || `${lat}-${lng}`}`,
+            nombre: String(p?.displayName?.text || q),
+            direccion: String(p?.formattedAddress || 'Ecuador'),
+            lat,
+            lng,
+            tipo: 'comercio',
+            categoria: String(p?.primaryTypeDisplayName?.text || matchedCat?.label || 'Comercio'),
+            icono: matchedCat?.icono || '🏪',
+            distanceMeters: dist,
+          });
+        }
+      } catch {
+        // Silent fallback to OSM
+      }
+    })();
+
+    await Promise.all([googlePlacesPromise, overpassPromise, nominatimPromise]);
 
     // Deduplicate by normalized name + proximity (<120m)
     const deduped: PlaceSuggestion[] = [];
