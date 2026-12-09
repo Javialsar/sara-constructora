@@ -1036,21 +1036,27 @@ export default function SaraFletesMap({
           );
         })}
 
-        {/* 4. Polilínea de Ruta Vial Trazada */}
-        {rutaCoordenadas && rutaCoordenadas.length > 0 && (
-          <>
-            {/* Sombra de la ruta para contraste visual */}
-            <Polyline
-              positions={rutaCoordenadas}
-              pathOptions={{ color: '#0f172a', weight: 8, opacity: 0.4 }}
-            />
-            {/* Línea principal vial */}
-            <Polyline
-              positions={rutaCoordenadas}
-              pathOptions={{ color: '#f59e0b', weight: 5, opacity: 0.95, lineJoin: 'round' }}
-            />
-          </>
-        )}
+        {/* 4. Polilínea de Ruta Vial Trazada (con key reactiva para redibujar al instante al arrastrar destino o agregar paradas) */}
+        {rutaCoordenadas && rutaCoordenadas.length > 0 && (() => {
+          const first = rutaCoordenadas[0];
+          const mid = rutaCoordenadas[Math.floor(rutaCoordenadas.length / 2)];
+          const last = rutaCoordenadas[rutaCoordenadas.length - 1];
+          const polyKey = `route-${rutaCoordenadas.length}-${first[0].toFixed(4)},${first[1].toFixed(4)}-${mid[0].toFixed(4)},${mid[1].toFixed(4)}-${last[0].toFixed(4)},${last[1].toFixed(4)}`;
+          return (
+            <React.Fragment key={polyKey}>
+              {/* Sombra de la ruta para contraste visual */}
+              <Polyline
+                positions={rutaCoordenadas}
+                pathOptions={{ color: '#0f172a', weight: 8, opacity: 0.4 }}
+              />
+              {/* Línea principal vial */}
+              <Polyline
+                positions={rutaCoordenadas}
+                pathOptions={{ color: '#f59e0b', weight: 5, opacity: 0.95, lineJoin: 'round' }}
+              />
+            </React.Fragment>
+          );
+        })()}
 
         {/* 4.1. Círculo de incertidumbre GPS real (estilo punto azul Google Maps) */}
         {userLocation && typeof userLocationAccuracy === 'number' && userLocationAccuracy > 5 && userLocationAccuracy <= 250 && (

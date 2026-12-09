@@ -47,7 +47,20 @@ export async function GET(request: NextRequest) {
     const destLat = parseFloat(searchParams.get('destLat') || '');
     const destLng = parseFloat(searchParams.get('destLng') || '');
     const bearingParam = parseFloat(searchParams.get('bearing') || '');
-    const wantAlternatives = searchParams.get('alternatives') !== 'false';
+    const rawWaypoints = (searchParams.get('waypoints') || '').trim();
+    const parsedWaypoints: Array<[number, number]> = rawWaypoints
+      ? rawWaypoints
+          .split(';')
+          .map((pair) => {
+            const [latStr, lngStr] = pair.split(',');
+            const lat = parseFloat(latStr || '');
+            const lng = parseFloat(lngStr || '');
+            return Number.isFinite(lat) && Number.isFinite(lng) ? ([lat, lng] as [number, number]) : null;
+          })
+          .filter((pt): pt is [number, number] => pt !== null)
+          .slice(0, 5)
+      : [];
+    const wantAlternatives = parsedWaypoints.length === 0 && searchParams.get('alternatives') !== 'false';
 
     if (isNaN(originLat) || isNaN(originLng) || isNaN(destLat) || isNaN(destLng)) {
       return NextResponse.json({ error: 'Parámetros inválidos' }, { status: 400 });
@@ -60,16 +73,23 @@ export async function GET(request: NextRequest) {
       steps: 'true',
       alternatives: wantAlternatives ? '3' : 'false'
     });
-    if (!isNaN(bearingParam) && bearingParam >= 0 && bearingParam <= 360) {
+    if (!isNaN(bearingParam) && bearingParam >= 0 && bearingParam <= 360 && parsedWaypoints.length === 0) {
       osrmParams.set('bearings', `${Math.round(bearingParam)},45;`);
     }
 
-    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?${osrmParams.toString()}`;
+    const osrmPoints = [
+      `${originLng},${originLat}`,
+      ...parsedWaypoints.map(([lat, lng]) => `${lng},${lat}`),
+      `${destLng},${destLat}`,
+    ].join(';');
+
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${osrmPoints}?${osrmParams.toString()}`;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), 5500);
 
     const res = await fetch(osrmUrl, {
       signal: controller.signal,
+      cache: 'no-store',
       headers: {
         'User-Agent': 'SARA-Constructora-Fletes/2.1'
       }
@@ -85,8 +105,18 @@ export async function GET(request: NextRequest) {
           const coords: [number, number][] = route.geometry.coordinates.map(
             (c: [number, number]) => [c[1], c[0]]
           );
+          // Conectar visualmente el último tramo si OSRM snapeó a una vía a >12m del pin exacto
+          if (coords.length > 0) {
+            const last = coords[coords.length - 1];
+            const endGapM = Math.hypot((destLat - last[0]) * 111320, (destLng - last[1]) * 111320);
+            if (endGapM > 12) {
+              coords.push([destLat, destLng]);
+            }
+          }
           const ladoLlegada = calcularLadoLlegada(coords, destLat, destLng);
-          const rawSteps = route.legs?.[0]?.steps || [];
+          const rawSteps = Array.isArray(route.legs)
+            ? route.legs.flatMap((leg: any) => (Array.isArray(leg?.steps) ? leg.steps : []))
+            : [];
           const pasosNavegacion: PasoNavegacionVial[] = rawSteps.map((s: any, idx: number) => {
             const paso = traducirPasoOsrm(s, idx);
             if (paso.maniobra === 'arrive' && ladoLlegada !== 'frente') {

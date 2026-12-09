@@ -803,9 +803,15 @@ export default function SaraFletesEngine() {
     };
   }, []);
 
-  // Recalcular ruta y tarifa soportando paradas intermedias (multi-parada OSRM + fallback Haversine)
+  const lastCalculatedRouteSigRef = useRef<string>('');
+
+  // Recalcular ruta y tarifa soportando paradas intermedias (multi-parada OSRM via /api/fletes/route + fallback Haversine)
   const recalculateRouteWithStops = useCallback(
     async (orig: GeocodedPoint, stops: GobeeTripStop[], dest: GeocodedPoint) => {
+      const routeSig = `${orig.lat.toFixed(5)},${orig.lng.toFixed(5)}|${stops
+        .map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`)
+        .join(';')}|${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}`;
+      lastCalculatedRouteSigRef.current = routeSig;
       setIsCalculatingRoute(true);
       try {
         const stopsExtraFee = +(stops.length * routingConfig.stopExtraFeeUSD).toFixed(2);
@@ -821,6 +827,7 @@ export default function SaraFletesEngine() {
             distanciaKm: multi.distanciaKm,
             duracionMinutos: multi.duracionMinutos,
             coordenadasRuta: multi.coordenadasRuta,
+            rutasAlternativas: [],
           };
           setRutaCalculada(nextRuta);
           setRutaActivaIndex(0);
@@ -857,6 +864,32 @@ export default function SaraFletesEngine() {
     },
     [routingConfig.stopExtraFeeUSD, weight, vehicleType, material]
   );
+
+  // Salvaguarda reactiva: si cambia origen, destino o paradas (arrastre de pin o +Parada), asegurar recálculo de ruta y precio
+  const intermediateStopsRouteSig = intermediateStops
+    .map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`)
+    .join(';');
+
+  useEffect(() => {
+    if (activeFreight) return;
+    const orig =
+      originPoint ||
+      (userLocation
+        ? { nombre: originText || 'Mi ubicación GPS', lat: userLocation[0], lng: userLocation[1], ciudad: 'Ecuador' }
+        : null);
+    if (!orig || !destinationPoint) return;
+    const targetSig = `${orig.lat.toFixed(5)},${orig.lng.toFixed(5)}|${intermediateStopsRouteSig}|${destinationPoint.lat.toFixed(5)},${destinationPoint.lng.toFixed(5)}`;
+    if (lastCalculatedRouteSigRef.current === targetSig) return;
+    recalculateRouteWithStops(orig, intermediateStops, destinationPoint);
+  }, [
+    activeFreight,
+    originPoint?.lat,
+    originPoint?.lng,
+    destinationPoint?.lat,
+    destinationPoint?.lng,
+    intermediateStopsRouteSig,
+    recalculateRouteWithStops,
+  ]);
 
   // Búsqueda predictiva para parada intermedia ANTES de pedir el viaje
   const handleStopInputChange = (val: string) => {
@@ -2172,8 +2205,20 @@ export default function SaraFletesEngine() {
     setDestinationPoint(newPoint);
     destinationPointRef.current = newPoint;
 
-    if (originPointRef.current) {
-      await recalculateRouteWithStops(originPointRef.current, intermediateStopsRef.current, newPoint);
+    const resolvedOrigin =
+      originPointRef.current ||
+      originPoint ||
+      (userLocationRef.current
+        ? {
+            nombre: originText || 'Mi ubicación GPS',
+            lat: userLocationRef.current[0],
+            lng: userLocationRef.current[1],
+            ciudad: 'Ecuador',
+          }
+        : null);
+
+    if (resolvedOrigin) {
+      await recalculateRouteWithStops(resolvedOrigin, intermediateStopsRef.current, newPoint);
     }
 
     SaraFreightRoutingService.reverseGeocodificar(exactLat, exactLng).then((dir) => {

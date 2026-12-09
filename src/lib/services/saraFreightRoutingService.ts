@@ -2565,6 +2565,45 @@ export class SaraFreightRoutingService {
       .map(([lat, lng]) => `${lng.toFixed(6)},${lat.toFixed(6)}`)
       .join(';');
 
+    // 1. Prioridad: usar nuestro proxy servidor /api/fletes/route con waypoints (cero bloqueos CORS en móvil)
+    if (typeof window !== 'undefined') {
+      try {
+        const wpParam = validStops
+          .map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`)
+          .join(';');
+        const proxyParams = new URLSearchParams({
+          originLat: origen[0].toFixed(6),
+          originLng: origen[1].toFixed(6),
+          destLat: destino[0].toFixed(6),
+          destLng: destino[1].toFixed(6),
+          alternatives: 'false',
+        });
+        if (wpParam) {
+          proxyParams.set('waypoints', wpParam);
+        }
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 6000);
+        const res = await fetch(`/api/fletes/route?${proxyParams.toString()}`, {
+          signal: ctrl.signal,
+          cache: 'no-store',
+        });
+        clearTimeout(tid);
+        if (res.ok) {
+          const json = await res.json();
+          if (json.code === 'Ok' && Array.isArray(json.coordenadasRuta) && json.coordenadasRuta.length >= 2) {
+            return {
+              distanciaKm: Math.max(0.1, Number(json.distanciaKm) || 0.1),
+              duracionMinutos: Math.max(1, Number(json.duracionMinutos) || 1),
+              coordenadasRuta: json.coordenadasRuta,
+              fuente: 'osrm',
+            };
+          }
+        }
+      } catch {
+        // Fallback a OSRM directo o Haversine tramo a tramo
+      }
+    }
+
     try {
       const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&steps=false`;
       const ctrl = new AbortController();
