@@ -3,6 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Gift, Sparkles, User } from 'lucide-react';
 import type { EffectiveGobeePromotionsSnapshot } from '@/lib/gobee/gobeePromotionsCatalog';
+import {
+  DEFAULT_GOBEE_WELCOME_THEME_CONFIG,
+  type GobeeSeasonalThemeItem,
+  type GobeeWelcomeThemeConfig,
+} from '@/app/api/gobee/welcome-theme/route';
+
+const HONEYCOMB_LIGHT_BG =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='42' viewBox='0 0 48 42'%3E%3Cpath d='M12 0L24 7v14l-12 7L0 21V7zM36 0l12 7v14l-12 7-12-7V7zM24 21l12 7v14l-12 7-12-7V28z' fill='none' stroke='%23F59E0B' stroke-opacity='0.22' stroke-width='1.4'/%3E%3C/svg%3E\")";
+
+const HONEYCOMB_DARK_BG =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='42' viewBox='0 0 48 42'%3E%3Cpath d='M12 0L24 7v14l-12 7L0 21V7zM36 0l12 7v14l-12 7-12-7V7zM24 21l12 7v14l-12 7-12-7V28z' fill='none' stroke='%23FDBE3B' stroke-opacity='0.14' stroke-width='1.3'/%3E%3C/svg%3E\")";
 
 interface WelcomeCarouselSlide {
   id: string;
@@ -28,6 +39,36 @@ export function GobeePassengerWelcomeScreen({
   onStartLogin,
   onStartRegister,
 }: GobeePassengerWelcomeScreenProps) {
+  const [themeConfig, setThemeConfig] = useState<GobeeWelcomeThemeConfig>(
+    DEFAULT_GOBEE_WELCOME_THEME_CONFIG
+  );
+  const [activeTheme, setActiveTheme] = useState<GobeeSeasonalThemeItem>(
+    DEFAULT_GOBEE_WELCOME_THEME_CONFIG.themes[0]
+  );
+
+  // Cargar configuración dinámica de portada por temporada desde /admin/fletes -> Portada & Temporadas
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/gobee/welcome-theme', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            config?: GobeeWelcomeThemeConfig;
+            resolvedTheme?: GobeeSeasonalThemeItem;
+          } | null
+        ) => {
+          if (!mounted || !data) return;
+          if (data.config) setThemeConfig(data.config);
+          if (data.resolvedTheme) setActiveTheme(data.resolvedTheme);
+        }
+      )
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const slides: WelcomeCarouselSlide[] = useMemo(() => {
     const baseServices: WelcomeCarouselSlide[] = [
       {
@@ -37,7 +78,7 @@ export function GobeePassengerWelcomeScreen({
         badge: 'Nuestros Servicios',
         title: 'Viajes',
         subtitle: 'Viaja seguro y con tarifa justa',
-        imageSrc: '/gobee/welcome/card-viajes.jpg',
+        imageSrc: themeConfig.serviceImages.viajes,
       },
       {
         id: 'srv-mandaditos',
@@ -46,7 +87,7 @@ export function GobeePassengerWelcomeScreen({
         badge: 'Nuestros Servicios',
         title: 'Mandaditos',
         subtitle: 'Lo que necesitas, rápido a tu puerta',
-        imageSrc: '/gobee/welcome/card-mandaditos.jpg',
+        imageSrc: themeConfig.serviceImages.mandaditos,
       },
       {
         id: 'srv-fletes',
@@ -55,7 +96,7 @@ export function GobeePassengerWelcomeScreen({
         badge: 'Nuestros Servicios',
         title: 'Fletes y Envíos',
         subtitle: 'Carga pesada y mudanzas seguras',
-        imageSrc: '/gobee/welcome/card-fletes.jpg',
+        imageSrc: themeConfig.serviceImages.fletes,
       },
       {
         id: 'srv-renta',
@@ -64,7 +105,7 @@ export function GobeePassengerWelcomeScreen({
         badge: 'Nuestros Servicios',
         title: 'Renta de Vehículos',
         subtitle: 'Alquila por horas o días con seguro',
-        imageSrc: '/gobee/welcome/card-renta.jpg',
+        imageSrc: themeConfig.serviceImages.renta,
       },
     ];
 
@@ -112,20 +153,21 @@ export function GobeePassengerWelcomeScreen({
     }
 
     return [...baseServices, ...promoSlides];
-  }, [effectivePromos]);
+  }, [effectivePromos, themeConfig.serviceImages]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
 
-  // Avance automático tipo persiana de derecha a izquierda cada 2.0 segundos
+  // Avance automático tipo persiana de derecha a izquierda (velocidad configurable desde Admin)
   useEffect(() => {
     if (isPaused || slides.length <= 1) return;
+    const intervalMs = Math.max(1200, Math.min(6000, Number(themeConfig.carouselIntervalMs || 2000)));
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 2000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [isPaused, slides.length]);
+  }, [isPaused, slides.length, themeConfig.carouselIntervalMs]);
 
   const currentSlide = slides[activeIndex] || slides[0];
 
@@ -209,16 +251,16 @@ export function GobeePassengerWelcomeScreen({
             </div>
 
             <p className="text-sm font-extrabold italic text-[#1E293B] mt-1">
-              Tu viaje seguro y placentero
+              {activeTheme.tagline || 'Tu viaje seguro y placentero'}
             </p>
             <div className="w-36 h-1 rounded-full bg-gradient-to-r from-transparent via-[#FDBE3B] to-transparent mt-1" />
           </div>
 
-          {/* Paisaje Andino Ecuatoriano con recorte curvo */}
+          {/* Fondo Dinámico por Temporada (configurable desde /admin/fletes -> Portada & Temporadas) */}
           <div className="relative w-full h-36 sm:h-40 mt-1 overflow-hidden">
             <img
-              src="/gobee/welcome/hero-andes.jpg"
-              alt="Ciudad andina del Ecuador · GoBee"
+              src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
+              alt={activeTheme.name || 'Portada GoBee'}
               className="w-full h-full object-cover object-center"
             />
             <div className="absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-[#F0F9FF] to-transparent" />
@@ -271,13 +313,18 @@ export function GobeePassengerWelcomeScreen({
                     <button
                       type="button"
                       onClick={() => onStartLogin(slide.modalidad)}
-                      className="w-full rounded-3xl bg-[#FFF8E1] border-2 border-[#FDBE3B]/45 hover:border-[#FDBE3B] p-4 shadow-sm flex flex-col items-center text-left transition-all active:scale-[0.99] cursor-pointer"
+                      style={{
+                        backgroundColor: '#FFF9E6',
+                        backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,252,240,0.92) 0%, rgba(255,248,225,0.68) 55%, rgba(253,190,59,0.22) 100%), ${HONEYCOMB_LIGHT_BG}`,
+                        backgroundSize: '100% 100%, 48px 42px',
+                      }}
+                      className="w-full rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] p-4 shadow-sm flex flex-col items-center text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
-                      <div className="w-full h-32 sm:h-36 rounded-2xl bg-[#FFF8E1] flex items-center justify-center overflow-hidden">
+                      <div className="w-full h-32 sm:h-36 rounded-2xl flex items-center justify-center overflow-hidden">
                         <img
                           src={slide.imageSrc}
                           alt={slide.title}
-                          className="max-h-full max-w-[88%] object-contain drop-shadow-sm"
+                          className="max-h-full max-w-[86%] object-contain mix-blend-multiply drop-shadow-xs"
                         />
                       </div>
 
@@ -299,7 +346,12 @@ export function GobeePassengerWelcomeScreen({
                     <button
                       type="button"
                       onClick={() => onStartRegister(slide.modalidad)}
-                      className="w-full rounded-3xl bg-gradient-to-br from-[#111827] via-[#1E293B] to-[#0F172A] border-2 border-[#FDBE3B] p-5 shadow-md text-left flex flex-col justify-between min-h-[214px] sm:min-h-[228px] transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      style={{
+                        backgroundColor: '#0F172A',
+                        backgroundImage: `radial-gradient(circle at 80% 18%, rgba(253,190,59,0.22) 0%, rgba(15,23,42,0.88) 65%), ${HONEYCOMB_DARK_BG}`,
+                        backgroundSize: '100% 100%, 48px 42px',
+                      }}
+                      className="w-full rounded-3xl border-2 border-[#FDBE3B] p-5 shadow-md text-left flex flex-col justify-between min-h-[214px] sm:min-h-[228px] transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[10px] font-black uppercase tracking-wider">

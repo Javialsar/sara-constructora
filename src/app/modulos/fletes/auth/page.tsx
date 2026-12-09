@@ -807,8 +807,8 @@ function GobeeAuthForm() {
             !isDriverMode ? 'lg:col-span-6' : 'w-full'
           } rounded-[30px] bg-slate-900/92 backdrop-blur-xl border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.7)] p-5 sm:p-6 space-y-4`}
         >
-          {/* Cabecera Dinámica por Hora + Emblema Panal GoBee */}
-          <div className="space-y-2.5 text-center">
+          {/* Cabecera limpia y minimalista (Logo GoBee + saludo breve; textos largos solo en modo conductor) */}
+          <div className="space-y-2 text-center">
             <div className="flex items-center justify-center gap-2.5">
               <GobeeHexLogo size="md" />
               <div className="text-left leading-none">
@@ -821,25 +821,16 @@ function GobeeAuthForm() {
               </div>
             </div>
 
-            {!isDriverMode && effectivePromos.welcomeFreeRideEnabled && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B]/18 border border-[#FDBE3B]/45 text-[11px] font-black text-[#FDBE3B]">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  🎁 Crea tu cuenta y recibe tu 1er Viaje Gratis (
-                  <span className="font-mono tabular-nums">
-                    ${effectivePromos.welcomeFreeRideUSD.toFixed(2)} USD
-                  </span>
-                  )
-                </span>
-              </div>
+            {isDriverMode && (
+              <>
+                <h1 className="font-display text-xl sm:text-2xl font-black tracking-tight text-white leading-snug pt-1">
+                  {greeting.driverTitle}
+                </h1>
+                <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
+                  {greeting.driverSub}
+                </p>
+              </>
             )}
-
-            <h1 className="font-display text-xl sm:text-2xl font-black tracking-tight text-white leading-snug pt-1">
-              {isDriverMode ? greeting.driverTitle : greeting.clientTitle}
-            </h1>
-            <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
-              {isDriverMode ? greeting.driverSub : greeting.clientSub}
-            </p>
           </div>
 
           {/* SELECTOR DE PERFIL: BLOQUEADO AL ROL DE ORIGEN (PASAJERO O CONDUCTOR) O DUAL SI ES ACCESO DIRECTO */}

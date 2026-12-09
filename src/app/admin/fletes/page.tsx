@@ -52,6 +52,7 @@ import AdminGobeeCrmAndAiPanel from '@/components/admin/fletes/AdminGobeeCrmAndA
 import AdminGobeeHistoryReportsPanel from '@/components/admin/fletes/AdminGobeeHistoryReportsPanel';
 import { AdminGobeeVehicleTypesPanel } from '@/components/gobee/admin/AdminGobeeVehicleTypesPanel';
 import { AdminGobeeBankAccountsPanel } from '@/components/gobee/admin/AdminGobeeBankAccountsPanel';
+import { AdminGobeeWelcomeThemePanel } from '@/components/gobee/admin/AdminGobeeWelcomeThemePanel';
 import {
   AdminGobeeClientsPanel,
   type GobeeAdminClientItem,
@@ -117,6 +118,7 @@ type AdminFletesTab =
   | 'crm_ia'
   | 'recargas'
   | 'cuentas_qr'
+  | 'portada_temporadas'
   | 'retiros'
   | 'notificaciones'
   | 'promociones';
@@ -563,6 +565,7 @@ export default function AdminFletes() {
     crm_ia: 'Copiloto Operativo IA, CRM & Feature Flags',
     recargas: 'Validación de Recargas IA & Manuales',
     cuentas_qr: 'Cuentas Bancarias y Códigos QR Oficiales',
+    portada_temporadas: 'Portada Móvil & Fondos por Temporada GoBee',
     retiros: 'Retiros Bancarios & Tesorería Custodiada',
     promociones: 'Promociones Dinámicas & Guardrail de Margen',
     notificaciones: 'Notificaciones Push Zonificadas',
@@ -608,6 +611,7 @@ export default function AdminFletes() {
           badge: autonomousRecharges.length + pendingRechargesCount,
         },
         { id: 'cuentas_qr', label: 'Cuentas y QRs', icon: <Landmark className="w-4 h-4" /> },
+        { id: 'portada_temporadas', label: 'Portada & Temporadas', icon: <Eye className="w-4 h-4" /> },
         { id: 'retiros', label: 'Retiros & Tesorería', icon: <Receipt className="w-4 h-4" /> },
         { id: 'promociones', label: 'Promociones', icon: <Gift className="w-4 h-4" /> },
         { id: 'notificaciones', label: 'Notificaciones', icon: <Bell className="w-4 h-4" /> },
@@ -822,6 +826,7 @@ export default function AdminFletes() {
       {activeTab === 'sos' && <AdminGobeeSecuritySosPanel onToast={showToast} />}
       {activeTab === 'crm_ia' && <AdminGobeeCrmAndAiPanel onToast={showToast} />}
       {activeTab === 'cuentas_qr' && <AdminGobeeBankAccountsPanel onToast={showToast} />}
+      {activeTab === 'portada_temporadas' && <AdminGobeeWelcomeThemePanel onToast={showToast} />}
       {activeTab === 'retiros' && <AdminGobeeTreasuryPanel onToast={showToast} />}
       {activeTab === 'notificaciones' && <AdminGobeeNotificationsPanel onToast={showToast} />}
       {activeTab === 'promociones' && (
