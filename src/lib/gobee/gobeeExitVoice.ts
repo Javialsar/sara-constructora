@@ -122,6 +122,6 @@ export async function executeGobeeExit(options: {
         return;
       }
     }
-    window.location.href = '/gobee';
+    window.location.href = '/gobee?landing=1';
   }
 }

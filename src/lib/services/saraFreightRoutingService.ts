@@ -1829,16 +1829,28 @@ export class SaraFreightRoutingService {
       }
     }
 
-    // Si hay GPS de referencia, ordenar sugerencias por distancia ascendente manteniendo relevancia para consultas explícitas
+    // Si hay GPS de referencia y el usuario no pidió explícitamente otra ciudad, restringir a su ciudad local (<= 30 km)
     if (ubicacionReferencia) {
-      sugerencias.sort((a, b) => {
-        const distA = a.distanciaKm ?? 99999;
-        const distB = b.distanciaKm ?? 99999;
+      const explicitOtherCity = Object.values(CANTONES_ECUADOR).some((canton) => {
+        const nomNorm = this.normalizar(canton.nombre).replace(/\(.*?\)/g, '').trim();
+        const distCanton = calcDistKm(canton.centroide[0], canton.centroide[1]) ?? 0;
+        if (distCanton <= 30) return false;
+        return new RegExp(`\\b${nomNorm}\\b`, 'i').test(norm);
+      });
+
+      const filtered = explicitOtherCity
+        ? sugerencias
+        : sugerencias.filter((s) => (s.distanciaKm ?? calcDistKm(s.lat, s.lng) ?? 0) <= 30);
+
+      filtered.sort((a, b) => {
+        const distA = a.distanciaKm ?? calcDistKm(a.lat, a.lng) ?? 99999;
+        const distB = b.distanciaKm ?? calcDistKm(b.lat, b.lng) ?? 99999;
         const nearbyA = distA <= 25;
         const nearbyB = distB <= 25;
         if (nearbyA !== nearbyB) return nearbyA ? -1 : 1;
         return distA - distB;
       });
+      return filtered.slice(0, 25);
     }
 
     return sugerencias.slice(0, 25);

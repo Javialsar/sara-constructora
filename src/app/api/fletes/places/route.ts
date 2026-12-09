@@ -207,6 +207,28 @@ function detectCategory(normalizedQuery: string): CategoryMapping | null {
   return null;
 }
 
+const ECUADOR_EXPLICIT_CITIES = [
+  'quito', 'guayaquil', 'cuenca', 'loja', 'ambato', 'manta', 'machala',
+  'portoviejo', 'riobamba', 'ibarra', 'esmeraldas', 'milagro', 'santo domingo',
+  'latacunga', 'tulcan', 'babahoyo', 'quevedo', 'duran', 'salinas', 'santa elena',
+  'zamora', 'macas', 'tena', 'puyo', 'coca', 'nueva loja', 'galapagos',
+  'catamayo', 'cariamanga', 'macara', 'alamor', 'gonzanama', 'quilanga',
+  'calvas', 'azogues', 'guaranda', 'machachi', 'cayambe', 'otavalo', 'playas',
+  'chone', 'jipijapa', 'montecristi', 'dauLE', 'samborondon', 'pasaje', 'santa rosa',
+];
+
+function mentionsExplicitCity(normalizedQuery: string): boolean {
+  return ECUADOR_EXPLICIT_CITIES.some((city) => {
+    const rx = new RegExp(`\\b${city.toLowerCase()}\\b`, 'i');
+    return rx.test(normalizedQuery);
+  });
+}
+
+function buildFlexibleOsmRegex(input: string): string {
+  const escaped = input.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return escaped.replace(/['’`´]/g, "['’`´]?").replace(/\s+/g, '.*');
+}
+
 export interface PlaceSuggestion {
   id: string;
   nombre: string;
@@ -241,15 +263,17 @@ export async function GET(req: NextRequest) {
 
     const norm = normalizeText(q);
     const matchedCat = detectCategory(norm);
-    const safeRegex = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const explicitCity = mentionsExplicitCity(norm);
+    const safeRegex = buildFlexibleOsmRegex(q);
+    const LOCAL_CITY_RADIUS_METERS = 30000;
 
     const results: PlaceSuggestion[] = [];
 
-    // 1. Overpass local commercial POI search (15km around user)
+    // 1. Overpass local commercial POI & sector search (20km around user)
     const overpassPromise = (async () => {
       if (!hasCoords) return;
       try {
-        const radius = 15000;
+        const radius = 20000;
         const clauses: string[] = [];
         if (matchedCat) {
           for (const tag of matchedCat.osmTags) {
@@ -257,9 +281,10 @@ export async function GET(req: NextRequest) {
             clauses.push(`way["${tag.key}"="${tag.value}"](around:${radius},${latParam},${lngParam});`);
           }
         }
-        // Also search by business/place name around user
+        // Search businesses, amenities, sectors/barrios, and streets around user
         clauses.push(`node["name"~"${safeRegex}",i](around:${radius},${latParam},${lngParam});`);
         clauses.push(`way["name"~"${safeRegex}",i](around:${radius},${latParam},${lngParam});`);
+        clauses.push(`node["addr:suburb"~"${safeRegex}",i](around:${radius},${latParam},${lngParam});`);
 
         const overpassQuery = `[out:json][timeout:4];(${clauses.join('')});out center 18;`;
         const controller = new AbortController();
@@ -321,13 +346,13 @@ export async function GET(req: NextRequest) {
           q,
         });
         if (hasCoords) {
-          // ~30km viewbox bias, bounded=0 so national Ecuador results still appear if needed
+          // ~30km viewbox; bounded=1 restricts to passenger's local city unless another city was explicitly typed
           const delta = 0.27;
           params.set(
             'viewbox',
             `${(lngParam - delta).toFixed(4)},${(latParam + delta).toFixed(4)},${(lngParam + delta).toFixed(4)},${(latParam - delta).toFixed(4)}`
           );
-          params.set('bounded', '0');
+          params.set('bounded', explicitCity ? '0' : '1');
         }
 
         const controller = new AbortController();
@@ -403,8 +428,14 @@ export async function GET(req: NextRequest) {
       if (!exists) deduped.push(r);
     }
 
+    // Strictly restrict to passenger's local city (<= 30km) unless user explicitly typed another city
+    const scopedResults =
+      hasCoords && !explicitCity
+        ? deduped.filter((r) => typeof r.distanceMeters === 'number' && r.distanceMeters <= LOCAL_CITY_RADIUS_METERS)
+        : deduped;
+
     // Sort: local <= 25km first (by distanceMeters), then rest of Ecuador
-    deduped.sort((a, b) => {
+    scopedResults.sort((a, b) => {
       const aDist = a.distanceMeters ?? Number.MAX_SAFE_INTEGER;
       const bDist = b.distanceMeters ?? Number.MAX_SAFE_INTEGER;
       const aLocal = aDist <= 25000 ? 0 : 1;
@@ -418,7 +449,7 @@ export async function GET(req: NextRequest) {
       return aDist - bDist;
     });
 
-    const formattedResults = deduped.slice(0, 12).map((item) => {
+    const formattedResults = scopedResults.slice(0, 12).map((item) => {
       const distKm =
         typeof item.distanceMeters === 'number'
           ? +(item.distanceMeters / 1000).toFixed(2)
@@ -450,7 +481,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       results: formattedResults,
-      places: deduped.slice(0, 12),
+      places: scopedResults.slice(0, 12),
       matchedCategory: matchedCat?.label || null,
     });
   } catch (err) {
