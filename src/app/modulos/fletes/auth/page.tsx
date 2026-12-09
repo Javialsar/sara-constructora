@@ -144,7 +144,7 @@ function GobeeAuthForm() {
     modoQuery !== 'registro' && modoQuery !== 'register'
   );
   const [showWelcomeCover, setShowWelcomeCover] = useState<boolean>(
-    () => !switchAccount && initialRole !== 'transportista' && modoQuery !== 'registro' && modoQuery !== 'register'
+    () => !switchAccount && modoQuery !== 'registro' && modoQuery !== 'register'
   );
   const [selectedModalidadFromCover, setSelectedModalidadFromCover] = useState<
     'viajes' | 'mandaditos' | 'fletes' | 'renta' | null
@@ -700,10 +700,11 @@ function GobeeAuthForm() {
     );
   }
 
-  // Portada de Bienvenida Móvil Ganadora para Pasajeros (Hero GoBee + Carrusel Persiana Servicios/Promos + Iniciar Sesión)
-  if (!isDriverMode && showWelcomeCover && !checkingExistingSession) {
+  // Portada de Bienvenida Móvil Ganadora para Pasajeros y Conductores
+  if (showWelcomeCover && !checkingExistingSession) {
     return (
       <GobeePassengerWelcomeScreen
+        role={isDriverMode ? 'driver' : 'passenger'}
         greetingBadge={greeting.badge}
         effectivePromos={effectivePromos}
         onStartLogin={(mod) => {
@@ -732,24 +733,6 @@ function GobeeAuthForm() {
         className={`pointer-events-none absolute -bottom-28 -left-20 w-80 h-80 rounded-full blur-3xl transition-colors duration-700 ${greeting.bottomGlow}`}
       />
 
-      {/* Barra superior compacta solo en modo Conductor (en Pasajero va directo la tarjeta limpia como Imagen 5) */}
-      {isDriverMode && (
-        <div className="relative z-10 w-full max-w-[440px] mx-auto flex items-center justify-between gap-2 pb-3">
-          <Link
-            href="/gobee?landing=1"
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
-            <span>Conoce GoBee</span>
-          </Link>
-
-          <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
-            <PeriodIcon className="w-3.5 h-3.5" />
-            <span>{clockLabel || 'ECUADOR'}</span>
-          </div>
-        </div>
-      )}
-
       {/* CONTENEDOR PRINCIPAL: 2 COLUMNAS EN MODO PASAJERO (DESKTOP) / COMPACTO EN MÓVIL */}
       <div
         className={`relative z-10 w-full ${
@@ -764,7 +747,7 @@ function GobeeAuthForm() {
             !isDriverMode ? 'lg:col-span-6' : 'w-full'
           } rounded-[30px] bg-slate-900/92 backdrop-blur-xl border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.7)] p-5 sm:p-6 space-y-4`}
         >
-          {/* Cabecera limpia y minimalista (Logo GoBee + saludo breve; textos largos solo en modo conductor) */}
+          {/* Cabecera limpia y minimalista unificada para Pasajeros y Conductores */}
           <div className="space-y-2 text-center">
             <div className="flex items-center justify-center gap-2.5">
               <GobeeHexLogo size="md" />
@@ -777,17 +760,6 @@ function GobeeAuthForm() {
                 </span>
               </div>
             </div>
-
-            {isDriverMode && (
-              <>
-                <h1 className="font-display text-xl sm:text-2xl font-black tracking-tight text-white leading-snug pt-1">
-                  {greeting.driverTitle}
-                </h1>
-                <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
-                  {greeting.driverSub}
-                </p>
-              </>
-            )}
           </div>
 
           {/* SELECTOR DE PERFIL: BLOQUEADO AL ROL DE ORIGEN (PASAJERO O CONDUCTOR) O DUAL SI ES ACCESO DIRECTO */}

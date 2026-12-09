@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Gift, Sparkles, User } from 'lucide-react';
+import { ChevronRight, Gift, Sparkles, Truck, User } from 'lucide-react';
 import type { EffectiveGobeePromotionsSnapshot } from '@/lib/gobee/gobeePromotionsCatalog';
 import {
+  DEFAULT_GOBEE_DRIVER_CARDS,
   DEFAULT_GOBEE_WELCOME_THEME_CONFIG,
   type GobeeSeasonalThemeItem,
   type GobeeWelcomeThemeConfig,
@@ -27,6 +28,7 @@ interface WelcomeCarouselSlide {
 }
 
 export interface GobeePassengerWelcomeScreenProps {
+  role?: 'passenger' | 'driver';
   greetingBadge: string;
   effectivePromos: EffectiveGobeePromotionsSnapshot;
   onStartLogin: (preselectedModalidad?: 'viajes' | 'mandaditos' | 'fletes' | 'renta') => void;
@@ -34,11 +36,14 @@ export interface GobeePassengerWelcomeScreenProps {
 }
 
 export function GobeePassengerWelcomeScreen({
+  role = 'passenger',
   greetingBadge,
   effectivePromos,
   onStartLogin,
   onStartRegister,
 }: GobeePassengerWelcomeScreenProps) {
+  const isDriver = role === 'driver';
+
   const [themeConfig, setThemeConfig] = useState<GobeeWelcomeThemeConfig>(
     DEFAULT_GOBEE_WELCOME_THEME_CONFIG
   );
@@ -46,7 +51,7 @@ export function GobeePassengerWelcomeScreen({
     DEFAULT_GOBEE_WELCOME_THEME_CONFIG.themes[0]
   );
 
-  // Cargar configuración dinámica de portada por temporada desde /admin/fletes -> Portada & Temporadas
+  // Cargar configuración dinámica de portada (Sección 1, Sección 2, tarjetas pasajeros y tarjetas conductores)
   useEffect(() => {
     let mounted = true;
     fetch('/api/gobee/welcome-theme', { cache: 'no-store' })
@@ -70,6 +75,21 @@ export function GobeePassengerWelcomeScreen({
   }, []);
 
   const slides: WelcomeCarouselSlide[] = useMemo(() => {
+    if (isDriver) {
+      const driverList =
+        Array.isArray(themeConfig.driverCards) && themeConfig.driverCards.length > 0
+          ? themeConfig.driverCards
+          : DEFAULT_GOBEE_DRIVER_CARDS;
+      return driverList.map((c) => ({
+        id: c.id,
+        kind: 'service' as const,
+        badge: 'Socio Conductor GoBee',
+        title: c.title,
+        subtitle: c.subtitle,
+        imageSrc: c.imageUrl,
+      }));
+    }
+
     const baseServices: WelcomeCarouselSlide[] = [
       {
         id: 'srv-viajes',
@@ -129,7 +149,9 @@ export function GobeePassengerWelcomeScreen({
         kind: 'promo',
         modalidad: 'viajes',
         badge: 'Promoción Activa',
-        title: effectivePromos.firstRechargeCampaignTitle || `Bono +${effectivePromos.firstRechargePct}% 1ra Recarga`,
+        title:
+          effectivePromos.firstRechargeCampaignTitle ||
+          `Bono +${effectivePromos.firstRechargePct}% 1ra Recarga`,
         subtitle: `Recarga desde $${effectivePromos.firstRechargeMinUSD.toFixed(2)} con QR o transferencia y recibe saldo extra`,
         highlightValue: `+${effectivePromos.firstRechargePct}%`,
       });
@@ -153,11 +175,15 @@ export function GobeePassengerWelcomeScreen({
     }
 
     return [...baseServices, ...promoSlides];
-  }, [effectivePromos, themeConfig.serviceImages]);
+  }, [isDriver, effectivePromos, themeConfig.serviceImages, themeConfig.driverCards]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [isDriver]);
 
   // Avance automático tipo persiana de derecha a izquierda (velocidad configurable desde Admin)
   useEffect(() => {
@@ -195,13 +221,13 @@ export function GobeePassengerWelcomeScreen({
     <div className="h-[100dvh] sm:min-h-[100dvh] sm:h-auto w-full bg-gradient-to-b from-[#FFFDF7] via-[#FFFDF7] to-[#FFF6D6] text-[#111827] flex flex-col items-center justify-center sm:py-6 overflow-hidden">
       <div className="w-full max-w-[430px] h-[100dvh] sm:h-auto sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col overflow-hidden relative">
         {/* ================================================================ */}
-        {/* 1. CABECERA FIJA OFICIAL GOBEE + FOTO TEMPORADA (100% ANCHO×ALTO)*/}
+        {/* 1. SECCIÓN 1 (+40%) + SECCIÓN 2 (+20%) — 100% ANCHO Y ALTO       */}
         {/* ================================================================ */}
         <div className="relative w-full shrink-0 overflow-hidden">
-          {/* Bloque Superior FIJO: llena 100% ancho y 100% alto sin franjas laterales */}
-          <div className="relative w-full h-[21.5dvh] min-h-[152px] max-h-[192px] sm:h-[188px] overflow-hidden">
+          {/* Sección 1 (+40% altura): Cabecera Superior / Logotipo GoBee */}
+          <div className="relative w-full h-[29.5dvh] min-h-[196px] max-h-[268px] sm:h-[246px] overflow-hidden">
             <img
-              src="/gobee/welcome/gobee-key-header.jpg"
+              src={activeTheme.section1ImageUrl || '/gobee/welcome/gobee-key-header.jpg'}
               alt="GoBee · Tu viaje seguro y placentero"
               className="w-full h-full block object-fill"
             />
@@ -211,10 +237,17 @@ export function GobeePassengerWelcomeScreen({
                 {greetingBadge}
               </span>
             </div>
+            {isDriver && (
+              <div className="absolute bottom-2 left-2.5 z-10">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#111827]/90 border border-[#FDBE3B] text-[9.5px] font-black uppercase tracking-wider text-[#FDBE3B] shadow">
+                  <Truck className="w-3 h-3" /> Portal Conductor
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Bloque Intermedio DINÁMICO: llena 100% ancho y 100% alto de extremo a extremo */}
-          <div className="relative w-full h-[18.5dvh] min-h-[128px] max-h-[156px] sm:h-[148px] overflow-hidden border-b border-amber-200/70">
+          {/* Sección 2 (+20% altura): Fotografía / Banner Dinámico de Temporada */}
+          <div className="relative w-full h-[21.5dvh] min-h-[144px] max-h-[194px] sm:h-[178px] overflow-hidden border-b border-amber-200/70">
             <img
               src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
               alt={activeTheme.name || 'Temporada GoBee'}
@@ -232,26 +265,28 @@ export function GobeePassengerWelcomeScreen({
         </div>
 
         {/* ================================================================ */}
-        {/* 2. CARRUSEL TIPO PERSIANA (DERECHA → IZQUIERDA · CADA 2 SEG)     */}
+        {/* 2. CARRUSEL TIPO PERSIANA (TARJETAS UNIFORMES CON FONDO COLMENA) */}
         {/* ================================================================ */}
-        <div className="px-4 pt-2.5 pb-1 shrink-0 flex flex-col">
+        <div className="px-4 pt-1.5 pb-0.5 shrink-0 flex flex-col">
           {/* Encabezado pill dorado dinámico */}
-          <div className="flex items-center justify-center gap-2 mb-2">
+          <div className="flex items-center justify-center gap-2 mb-1.5">
             <span className="h-[2px] flex-1 bg-gradient-to-r from-transparent to-[#FDBE3B]" />
             <span
-              className={`px-4 py-1.5 rounded-full text-xs font-black tracking-wide shadow-xs inline-flex items-center gap-1.5 transition-colors ${
+              className={`px-3.5 py-1 rounded-full text-[11px] font-black tracking-wide shadow-xs inline-flex items-center gap-1.5 transition-colors ${
                 currentSlide?.kind === 'promo'
                   ? 'bg-[#111827] text-[#FDBE3B]'
                   : 'bg-[#FDBE3B] text-[#111827]'
               }`}
             >
               {currentSlide?.kind === 'promo' && <Gift className="w-3.5 h-3.5" />}
-              <span>{currentSlide?.badge || 'Nuestros Servicios'}</span>
+              <span>
+                {currentSlide?.badge || (isDriver ? 'Socio Conductor GoBee' : 'Nuestros Servicios')}
+              </span>
             </span>
             <span className="h-[2px] flex-1 bg-gradient-to-l from-transparent to-[#FDBE3B]" />
           </div>
 
-          {/* Ventana del carrusel persiana */}
+          {/* Ventana del carrusel persiana (altura idéntica en todas las tarjetas) */}
           <div
             className="w-full overflow-hidden rounded-3xl"
             onMouseEnter={() => setIsPaused(true)}
@@ -274,9 +309,9 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,252,240,0.92) 0%, rgba(255,248,225,0.68) 55%, rgba(253,190,59,0.22) 100%), ${HONEYCOMB_LIGHT_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full h-[156px] sm:h-[168px] rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] px-3.5 py-2.5 shadow-sm flex flex-col justify-between text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full h-[132px] sm:h-[152px] rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] px-3.5 py-2 shadow-sm flex flex-col justify-between text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
-                      <div className="w-full h-[90px] sm:h-[100px] rounded-2xl flex items-center justify-center overflow-hidden">
+                      <div className="w-full h-[74px] sm:h-[88px] rounded-2xl flex items-center justify-center overflow-hidden">
                         <img
                           src={slide.imageSrc}
                           alt={slide.title}
@@ -286,15 +321,15 @@ export function GobeePassengerWelcomeScreen({
 
                       <div className="w-full flex items-center justify-between gap-2.5">
                         <div className="min-w-0">
-                          <h2 className="font-display text-lg font-black text-[#111827] leading-tight truncate">
+                          <h2 className="font-display text-base sm:text-lg font-black text-[#111827] leading-tight truncate">
                             {slide.title}
                           </h2>
                           <p className="text-[11px] font-semibold text-[#52525B] mt-0.5 truncate">
                             {slide.subtitle}
                           </p>
                         </div>
-                        <span className="w-9 h-9 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0 shadow-sm">
-                          <ChevronRight className="w-5 h-5 stroke-[2.75]" />
+                        <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0 shadow-sm">
+                          <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.75]" />
                         </span>
                       </div>
                     </button>
@@ -307,33 +342,33 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 80% 18%, rgba(253,190,59,0.22) 0%, rgba(15,23,42,0.88) 65%), ${HONEYCOMB_DARK_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full h-[156px] sm:h-[168px] rounded-3xl border-2 border-[#FDBE3B] px-4 py-3 shadow-md text-left flex flex-col justify-between transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full h-[132px] sm:h-[152px] rounded-3xl border-2 border-[#FDBE3B] px-3.5 py-2.5 shadow-md text-left flex flex-col justify-between transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[9.5px] font-black uppercase tracking-wider">
-                          <Sparkles className="w-3 h-3" /> {slide.badge}
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[9px] font-black uppercase tracking-wider">
+                          <Sparkles className="w-2.5 h-2.5" /> {slide.badge}
                         </span>
                         {slide.highlightValue && (
-                          <span className="font-mono tabular-nums text-xs font-black px-2.5 py-0.5 rounded-lg bg-[#FDBE3B] text-[#111827]">
+                          <span className="font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded-lg bg-[#FDBE3B] text-[#111827]">
                             {slide.highlightValue}
                           </span>
                         )}
                       </div>
 
                       <div className="space-y-0.5 min-w-0">
-                        <h2 className="font-display text-lg font-black text-white leading-tight truncate">
+                        <h2 className="font-display text-base sm:text-lg font-black text-white leading-tight truncate">
                           {slide.title}
                         </h2>
-                        <p className="text-[11px] font-medium text-slate-300 leading-snug line-clamp-2">
+                        <p className="text-[10.5px] font-medium text-slate-300 leading-tight line-clamp-2">
                           {slide.subtitle}
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between pt-1.5 border-t border-white/10">
-                        <span className="text-[11px] font-black text-[#FDBE3B]">
+                      <div className="flex items-center justify-between pt-1 border-t border-white/10">
+                        <span className="text-[10.5px] font-black text-[#FDBE3B]">
                           Aprovechar promoción ahora
                         </span>
-                        <span className="w-8 h-8 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
+                        <span className="w-7 h-7 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
                           <ChevronRight className="w-4 h-4 stroke-[2.75]" />
                         </span>
                       </div>
@@ -345,7 +380,7 @@ export function GobeePassengerWelcomeScreen({
           </div>
 
           {/* Indicadores táctiles del carrusel */}
-          <div className="flex items-center justify-center gap-1.5 mt-2">
+          <div className="flex items-center justify-center gap-1.5 mt-1.5">
             {slides.map((s, idx) => {
               const active = idx === activeIndex;
               return (
@@ -358,8 +393,8 @@ export function GobeePassengerWelcomeScreen({
                     setIsPaused(true);
                     setTimeout(() => setIsPaused(false), 3500);
                   }}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    active ? 'w-7 bg-[#FDBE3B]' : 'w-2 bg-amber-300/60 hover:bg-amber-400'
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    active ? 'w-6 bg-[#FDBE3B]' : 'w-1.5 bg-amber-300/60 hover:bg-amber-400'
                   }`}
                 />
               );
@@ -368,20 +403,24 @@ export function GobeePassengerWelcomeScreen({
         </div>
 
         {/* ================================================================ */}
-        {/* 3. BOTÓN INICIAR SESIÓN (SUBIDO) + FRANJA INFERIOR PANAL COLMENA */}
+        {/* 3. BOTÓN INICIAR SESIÓN + REGISTRO + FRANJA PANAL DE COLMENA     */}
         {/* ================================================================ */}
-        <div className="relative z-10 px-4 pt-2 pb-1 space-y-1 shrink-0">
+        <div className="relative z-10 px-4 pt-1.5 pb-0.5 space-y-0.5 shrink-0">
           <button
             type="button"
             onClick={() => onStartLogin()}
-            className="w-full min-h-[46px] px-4 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-[15px] shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
+            className="w-full min-h-[44px] px-4 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-[14.5px] shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
           >
-            <span className="inline-flex items-center gap-3">
-              <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center">
-                <User className="w-4 h-4 text-white" />
+            <span className="inline-flex items-center gap-2.5">
+              <span className="w-6.5 h-6.5 rounded-full bg-white/10 flex items-center justify-center">
+                {isDriver ? (
+                  <Truck className="w-3.5 h-3.5 text-[#FDBE3B]" />
+                ) : (
+                  <User className="w-3.5 h-3.5 text-white" />
+                )}
               </span>
               <span className="h-4 w-[1px] bg-white/25" />
-              <span>Iniciar Sesión</span>
+              <span>{isDriver ? 'Iniciar Sesión Conductor' : 'Iniciar Sesión'}</span>
             </span>
             <ChevronRight className="w-5 h-5 text-[#FDBE3B]" />
           </button>
@@ -389,22 +428,21 @@ export function GobeePassengerWelcomeScreen({
           <button
             type="button"
             onClick={() => onStartRegister()}
-            className="w-full min-h-[30px] rounded-full text-xs font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
+            className="w-full min-h-[26px] rounded-full text-[11.5px] font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
           >
-            ¿Eres nuevo en GoBee?{' '}
+            {isDriver ? '¿Quieres conducir en GoBee?' : '¿Eres nuevo en GoBee?'}{' '}
             <span className="text-[#B45309] underline underline-offset-2">
-              Crear Cuenta Gratis
+              {isDriver ? 'Regístrate como Conductor' : 'Crear Cuenta Gratis'}
             </span>
           </button>
         </div>
 
         {/* Franja inferior visible de Panal de Colmena + Estela Abejita GoBee */}
-        <div className="relative w-full flex-1 min-h-[46px] sm:h-[54px] overflow-hidden pointer-events-none mt-auto">
-          {/* Panal de colmena dorado completo en esquina inferior izquierda */}
+        <div className="relative w-full flex-1 min-h-[34px] sm:h-[48px] overflow-hidden pointer-events-none mt-auto">
           <svg
             aria-hidden="true"
             viewBox="0 0 210 80"
-            className="absolute bottom-0 left-0 w-44 h-16"
+            className="absolute bottom-0 left-0 w-36 h-12"
           >
             <polygon points="22,6 42,17 42,39 22,50 2,39 2,17" fill="#FDBE3B" stroke="#FFFDF7" strokeWidth="2.5" />
             <polygon points="64,6 84,17 84,39 64,50 44,39 44,17" fill="#F59E0B" opacity="0.88" stroke="#FFFDF7" strokeWidth="2.5" />
@@ -414,11 +452,10 @@ export function GobeePassengerWelcomeScreen({
             <polygon points="1,41 21,52 21,74 1,85 -19,74 -19,52" fill="#F59E0B" stroke="#FFFDF7" strokeWidth="2.5" />
           </svg>
 
-          {/* Estela punteada + Abejita inferior derecha */}
           <svg
             aria-hidden="true"
             viewBox="0 0 220 56"
-            className="absolute bottom-1 right-3 w-44 h-12"
+            className="absolute bottom-0.5 right-3 w-36 h-10"
           >
             <path
               d="M8 46 Q 92 14, 168 32"

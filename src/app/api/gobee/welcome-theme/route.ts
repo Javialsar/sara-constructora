@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireMasterAdmin } from '@/lib/auth/serverAuthGuard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
+  DEFAULT_GOBEE_DRIVER_CARDS,
   DEFAULT_GOBEE_WELCOME_THEME_CONFIG,
+  type GobeeDriverWelcomeCard,
   type GobeeSeasonalThemeItem,
   type GobeeWelcomeThemeConfig,
 } from '@/lib/gobee/welcomeThemeConfig';
@@ -11,13 +13,12 @@ export const dynamic = 'force-dynamic';
 
 function getTodayEcuadorIso(): string {
   try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
+    return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Guayaquil',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
     }).format(new Date());
-    return parts; // YYYY-MM-DD
   } catch {
     return new Date().toISOString().slice(0, 10);
   }
@@ -32,7 +33,6 @@ export function resolveActiveWelcomeTheme(
       ? config.themes
       : DEFAULT_GOBEE_WELCOME_THEME_CONFIG.themes;
 
-  // 1. Prioridad a tema programado vigente por rango de fechas
   const scheduledMatch = list.find(
     (t) =>
       t.startDate &&
@@ -44,7 +44,6 @@ export function resolveActiveWelcomeTheme(
   );
   if (scheduledMatch) return scheduledMatch;
 
-  // 2. Tema activado manualmente por el administrador
   const manualMatch = list.find((t) => t.id === config.activeThemeId);
   return manualMatch || list[0];
 }
@@ -54,10 +53,31 @@ function parseConfig(rawIndirectos: Record<string, unknown>): GobeeWelcomeThemeC
   if (!saved || typeof saved !== 'object') {
     return DEFAULT_GOBEE_WELCOME_THEME_CONFIG;
   }
+
   const themes =
     Array.isArray(saved.themes) && saved.themes.length > 0
-      ? saved.themes.filter((t) => t && t.id && t.heroImageUrl)
+      ? saved.themes
+          .filter((t) => t && t.id && t.heroImageUrl)
+          .map((t) => ({
+            ...t,
+            section1ImageUrl:
+              typeof t.section1ImageUrl === 'string' && t.section1ImageUrl.trim()
+                ? t.section1ImageUrl.trim()
+                : '/gobee/welcome/gobee-key-header.jpg',
+          }))
       : DEFAULT_GOBEE_WELCOME_THEME_CONFIG.themes;
+
+  const driverCards: GobeeDriverWelcomeCard[] =
+    Array.isArray(saved.driverCards) && saved.driverCards.length > 0
+      ? saved.driverCards
+          .filter((c) => c && c.title && c.imageUrl)
+          .map((c, idx) => ({
+            id: String(c.id || `drv-${idx}`),
+            title: String(c.title).trim(),
+            subtitle: String(c.subtitle || '').trim(),
+            imageUrl: String(c.imageUrl).trim(),
+          }))
+      : DEFAULT_GOBEE_DRIVER_CARDS;
 
   const interval = Number(saved.carouselIntervalMs);
   return {
@@ -74,6 +94,7 @@ function parseConfig(rawIndirectos: Record<string, unknown>): GobeeWelcomeThemeC
       fletes: saved.serviceImages?.fletes || DEFAULT_GOBEE_WELCOME_THEME_CONFIG.serviceImages.fletes,
       renta: saved.serviceImages?.renta || DEFAULT_GOBEE_WELCOME_THEME_CONFIG.serviceImages.renta,
     },
+    driverCards: driverCards.length > 0 ? driverCards : DEFAULT_GOBEE_DRIVER_CARDS,
     themes,
     updatedAt: typeof saved.updatedAt === 'string' ? saved.updatedAt : undefined,
   };
@@ -127,11 +148,25 @@ export async function POST(req: NextRequest) {
         id: String(t.id || `theme-${Date.now()}-${idx}`).trim(),
         name: String(t.name || 'Temporada GoBee').trim().slice(0, 80),
         tagline: String(t.tagline || 'Tu viaje seguro y placentero').trim().slice(0, 120),
+        section1ImageUrl:
+          String(t.section1ImageUrl || '').trim() || '/gobee/welcome/gobee-key-header.jpg',
         heroImageUrl: String(t.heroImageUrl || '/gobee/welcome/hero-andes.jpg').trim(),
         startDate: typeof t.startDate === 'string' ? t.startDate.trim() : '',
         endDate: typeof t.endDate === 'string' ? t.endDate.trim() : '',
       }))
       .slice(0, 15);
+
+    const sanitizedDriverCards: GobeeDriverWelcomeCard[] =
+      Array.isArray(body.driverCards) && body.driverCards.length > 0
+        ? body.driverCards
+            .map((c, idx) => ({
+              id: String(c.id || `drv-${Date.now()}-${idx}`).trim(),
+              title: String(c.title || 'Beneficio Conductor').trim().slice(0, 70),
+              subtitle: String(c.subtitle || 'Conduce y genera ingresos en GoBee').trim().slice(0, 110),
+              imageUrl: String(c.imageUrl || DEFAULT_GOBEE_DRIVER_CARDS[0].imageUrl).trim(),
+            }))
+            .slice(0, 10)
+        : DEFAULT_GOBEE_DRIVER_CARDS;
 
     const interval = Number(body.carouselIntervalMs ?? 2000);
     const nextConfig: GobeeWelcomeThemeConfig = {
@@ -158,6 +193,7 @@ export async function POST(req: NextRequest) {
           String(body.serviceImages?.renta || '').trim() ||
           DEFAULT_GOBEE_WELCOME_THEME_CONFIG.serviceImages.renta,
       },
+      driverCards: sanitizedDriverCards,
       themes: sanitizedThemes,
       updatedAt: new Date().toISOString(),
     };
@@ -200,6 +236,7 @@ export async function POST(req: NextRequest) {
         after_state: {
           activeThemeId: nextConfig.activeThemeId,
           themesCount: nextConfig.themes.length,
+          driverCardsCount: nextConfig.driverCards.length,
           carouselIntervalMs: nextConfig.carouselIntervalMs,
         },
       })
