@@ -214,7 +214,7 @@ export function GobeePassengerWelcomeScreen({
           </div>
 
           {/* Bloque Intermedio DINÁMICO: Fotografía de Temporada (desde /admin/fletes -> Portada & Temporadas) */}
-          <div className="relative w-full h-36 sm:h-40 -mt-1 overflow-hidden">
+          <div className="relative w-full h-28 sm:h-32 -mt-1 overflow-hidden">
             <img
               src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
               alt={activeTheme.name || 'Temporada GoBee'}
@@ -243,9 +243,9 @@ export function GobeePassengerWelcomeScreen({
         {/* ================================================================ */}
         {/* 2. CARRUSEL TIPO PERSIANA (DERECHA → IZQUIERDA · CADA 2 SEG)     */}
         {/* ================================================================ */}
-        <div className="px-5 pt-1 pb-2 flex-1 flex flex-col justify-center">
+        <div className="px-4 pt-0.5 pb-1 flex-1 flex flex-col justify-center">
           {/* Encabezado pill dorado dinámico */}
-          <div className="flex items-center justify-center gap-2 mb-3">
+          <div className="flex items-center justify-center gap-2 mb-2">
             <span className="h-[2px] flex-1 bg-gradient-to-r from-transparent to-[#FDBE3B]" />
             <span
               className={`px-4 py-1.5 rounded-full text-xs font-black tracking-wide shadow-xs inline-flex items-center gap-1.5 transition-colors ${
@@ -283,26 +283,26 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,252,240,0.92) 0%, rgba(255,248,225,0.68) 55%, rgba(253,190,59,0.22) 100%), ${HONEYCOMB_LIGHT_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] p-4 shadow-sm flex flex-col items-center text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] px-3.5 py-2.5 shadow-sm flex flex-col items-center text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
-                      <div className="w-full h-32 sm:h-36 rounded-2xl flex items-center justify-center overflow-hidden">
+                      <div className="w-full h-24 sm:h-28 rounded-2xl flex items-center justify-center overflow-hidden">
                         <img
                           src={slide.imageSrc}
                           alt={slide.title}
-                          className="max-h-full max-w-[86%] object-contain mix-blend-multiply drop-shadow-xs"
+                          className="max-h-full max-w-[82%] object-contain mix-blend-multiply drop-shadow-xs"
                         />
                       </div>
 
-                      <div className="w-full mt-2 flex items-center justify-between gap-3">
+                      <div className="w-full mt-1.5 flex items-center justify-between gap-2.5">
                         <div className="min-w-0">
-                          <h2 className="font-display text-xl font-black text-[#111827] leading-tight truncate">
+                          <h2 className="font-display text-lg font-black text-[#111827] leading-tight truncate">
                             {slide.title}
                           </h2>
-                          <p className="text-xs font-semibold text-[#52525B] mt-0.5 truncate">
+                          <p className="text-[11px] font-semibold text-[#52525B] mt-0.5 truncate">
                             {slide.subtitle}
                           </p>
                         </div>
-                        <span className="w-10 h-10 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0 shadow-sm">
+                        <span className="w-9 h-9 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0 shadow-sm">
                           <ChevronRight className="w-5 h-5 stroke-[2.75]" />
                         </span>
                       </div>
@@ -316,7 +316,7 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 80% 18%, rgba(253,190,59,0.22) 0%, rgba(15,23,42,0.88) 65%), ${HONEYCOMB_DARK_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full rounded-3xl border-2 border-[#FDBE3B] p-5 shadow-md text-left flex flex-col justify-between min-h-[214px] sm:min-h-[228px] transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full rounded-3xl border-2 border-[#FDBE3B] p-4 shadow-md text-left flex flex-col justify-between min-h-[164px] sm:min-h-[180px] transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[10px] font-black uppercase tracking-wider">
@@ -354,7 +354,7 @@ export function GobeePassengerWelcomeScreen({
           </div>
 
           {/* Indicadores táctiles del carrusel */}
-          <div className="flex items-center justify-center gap-1.5 mt-3">
+          <div className="flex items-center justify-center gap-1.5 mt-2">
             {slides.map((s, idx) => {
               const active = idx === activeIndex;
               return (
@@ -379,17 +379,17 @@ export function GobeePassengerWelcomeScreen({
         {/* ================================================================ */}
         {/* 3. BOTÓN PRINCIPAL INICIAR SESIÓN + CREAR CUENTA + PANAL INFERIOR */}
         {/* ================================================================ */}
-        <div className="relative px-5 pt-2 pb-6 space-y-2.5">
+        <div className="relative px-4 pt-1 pb-3.5 space-y-1.5">
           <button
             type="button"
             onClick={() => onStartLogin()}
-            className="w-full min-h-[54px] px-5 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-base shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
+            className="w-full min-h-[48px] px-4 rounded-full bg-[#111827] hover:bg-[#1E293B] border-2 border-[#FDBE3B] text-white font-black text-[15px] shadow-lg shadow-amber-500/15 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer"
           >
             <span className="inline-flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+              <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center">
                 <User className="w-4 h-4 text-white" />
               </span>
-              <span className="h-5 w-[1px] bg-white/25" />
+              <span className="h-4 w-[1px] bg-white/25" />
               <span>Iniciar Sesión</span>
             </span>
             <ChevronRight className="w-5 h-5 text-[#FDBE3B]" />
@@ -398,7 +398,7 @@ export function GobeePassengerWelcomeScreen({
           <button
             type="button"
             onClick={() => onStartRegister()}
-            className="w-full min-h-[42px] rounded-full text-xs font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
+            className="w-full min-h-[34px] rounded-full text-xs font-extrabold text-[#52525B] hover:text-[#111827] transition-colors cursor-pointer"
           >
             ¿Eres nuevo en GoBee?{' '}
             <span className="text-[#B45309] underline underline-offset-2">

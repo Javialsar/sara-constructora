@@ -732,22 +732,9 @@ function GobeeAuthForm() {
         className={`pointer-events-none absolute -bottom-28 -left-20 w-80 h-80 rounded-full blur-3xl transition-colors duration-700 ${greeting.bottomGlow}`}
       />
 
-      {/* Barra superior compacta: Volver + Reloj del sistema */}
-      <div
-        className={`relative z-10 w-full ${
-          !isDriverMode ? 'max-w-5xl' : 'max-w-[440px]'
-        } mx-auto flex items-center justify-between gap-2 pb-3`}
-      >
-        {!isDriverMode ? (
-          <button
-            type="button"
-            onClick={() => setShowWelcomeCover(true)}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
-            <span>Volver</span>
-          </button>
-        ) : (
+      {/* Barra superior compacta solo en modo Conductor (en Pasajero va directo la tarjeta limpia como Imagen 5) */}
+      {isDriverMode && (
+        <div className="relative z-10 w-full max-w-[440px] mx-auto flex items-center justify-between gap-2 pb-3">
           <Link
             href="/gobee?landing=1"
             className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
@@ -755,40 +742,10 @@ function GobeeAuthForm() {
             <ArrowLeft className="w-3.5 h-3.5 text-[#FDBE3B]" />
             <span>Conoce GoBee</span>
           </Link>
-        )}
 
-        <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
-          <PeriodIcon className="w-3.5 h-3.5" />
-          <span>{clockLabel || 'ECUADOR'}</span>
-        </div>
-      </div>
-
-      {/* CINTA SUPERIOR DESTACADA AL PEDIR / INICIAR VIAJE */}
-      {!isDriverMode && (isRideIntent || Boolean(pendingRide?.destinationText)) && (
-        <div className="relative z-10 w-full max-w-5xl mx-auto mb-4">
-          <div className="rounded-2xl bg-gradient-to-r from-[#FDBE3B]/20 via-amber-500/15 to-emerald-500/15 border border-[#FDBE3B]/50 px-4 py-3.5 shadow-lg shadow-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-start sm:items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0 font-black text-sm">
-                📍
-              </span>
-              <p className="text-xs sm:text-sm font-extrabold text-amber-100 leading-snug">
-                📍 Inicia sesión o regístrate para iniciar tu viaje GoBee y activar todos tus beneficios de pasajero
-              </p>
-            </div>
-
-            {pendingRide?.destinationText && (
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/85 border border-emerald-400/35 text-xs text-emerald-300 shrink-0">
-                <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="truncate max-w-[230px] font-bold">
-                  Ruta cotizada lista: {pendingRide.originText || 'Tu GPS'} → {pendingRide.destinationText}
-                </span>
-                {typeof pendingRide.proposedPrice === 'number' && pendingRide.proposedPrice > 0 && (
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-200 font-mono tabular-nums font-black">
-                    ${pendingRide.proposedPrice.toFixed(2)}
-                  </span>
-                )}
-              </div>
-            )}
+          <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-[11px] font-mono tabular-nums font-bold text-[#FDBE3B]">
+            <PeriodIcon className="w-3.5 h-3.5" />
+            <span>{clockLabel || 'ECUADOR'}</span>
           </div>
         </div>
       )}
