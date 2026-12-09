@@ -2394,7 +2394,9 @@ export class SaraFreightRoutingService {
       [-4.331426,-79.553255]
     ];
 
-    if ((isOrigOnlysoft && isDestTerminal) || (isOrigTerminal && isDestOnlysoft)) {
+    // Solo como respaldo OFFLINE (sin internet): nunca debe sustituir la ruta real calculada por OSRM
+    const isOfflineDevice = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOfflineDevice && ((isOrigOnlysoft && isDestTerminal) || (isOrigTerminal && isDestOnlysoft))) {
       const coords = isOrigOnlysoft ? RUTA_CARIAMANGA_ONLYSOFT_TERMINAL : [...RUTA_CARIAMANGA_ONLYSOFT_TERMINAL].reverse();
       const pasosCalibrados: PasoNavegacionVial[] = isOrigOnlysoft
         ? [

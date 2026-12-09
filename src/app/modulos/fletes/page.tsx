@@ -548,23 +548,7 @@ export default function SaraFletesEngine() {
     setShowOriginSuggestions(false);
     setShowDestSuggestions(false);
 
-    setIsCalculatingRoute(true);
-    try {
-      const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(pOrig, pDest);
-      setRutaCalculada(ruta);
-      const tarifa = SaraFreightPricingService.calcularTarifa(
-        ruta.distanciaKm,
-        weight,
-        vehicleType,
-        material
-      );
-      setTarifaEstimada(tarifa);
-      setProposedPrice(tarifa.tarifaSugeridaUSD);
-    } catch (err) {
-      console.error('Error calculando ruta rápida:', err);
-    } finally {
-      setIsCalculatingRoute(false);
-    }
+    await recalcRouteRef.current(pOrig, intermediateStopsRef.current, pDest);
   };
 
   // Hook de persistencia de formulario en localStorage
@@ -804,14 +788,18 @@ export default function SaraFletesEngine() {
   }, []);
 
   const lastCalculatedRouteSigRef = useRef<string>('');
+  const routeRequestSeqRef = useRef<number>(0);
 
   // Recalcular ruta y tarifa soportando paradas intermedias (multi-parada OSRM via /api/fletes/route + fallback Haversine)
+  // Blindaje anti-carrera: solo la ÚLTIMA solicitud puede pintar la ruta; respuestas tardías u obsoletas se descartan.
   const recalculateRouteWithStops = useCallback(
     async (orig: GeocodedPoint, stops: GobeeTripStop[], dest: GeocodedPoint) => {
       const routeSig = `${orig.lat.toFixed(5)},${orig.lng.toFixed(5)}|${stops
         .map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`)
         .join(';')}|${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}`;
       lastCalculatedRouteSigRef.current = routeSig;
+      const mySeq = ++routeRequestSeqRef.current;
+      const isStale = () => mySeq !== routeRequestSeqRef.current;
       setIsCalculatingRoute(true);
       try {
         const stopsExtraFee = +(stops.length * routingConfig.stopExtraFeeUSD).toFixed(2);
@@ -821,6 +809,7 @@ export default function SaraFletesEngine() {
             stops.map((s) => ({ lat: s.lat, lng: s.lng })),
             [dest.lat, dest.lng]
           );
+          if (isStale()) return;
           const nextRuta: RutaVialCalculada = {
             origen: orig,
             destino: dest,
@@ -845,6 +834,7 @@ export default function SaraFletesEngine() {
           setProposedPrice(tarifaConParadas.tarifaSugeridaUSD);
         } else {
           const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(orig, dest);
+          if (isStale()) return;
           setRutaCalculada(ruta);
           setRutaActivaIndex(0);
           const tarifa = SaraFreightPricingService.calcularTarifa(
@@ -859,11 +849,15 @@ export default function SaraFletesEngine() {
       } catch (err) {
         console.error('Error recalculando ruta con paradas:', err);
       } finally {
-        setIsCalculatingRoute(false);
+        if (!isStale()) setIsCalculatingRoute(false);
       }
     },
     [routingConfig.stopExtraFeeUSD, weight, vehicleType, material]
   );
+
+  // Referencia siempre actualizada para callbacks de GPS / efectos con closures antiguas
+  const recalcRouteRef = useRef(recalculateRouteWithStops);
+  recalcRouteRef.current = recalculateRouteWithStops;
 
   // Salvaguarda reactiva: si cambia origen, destino o paradas (arrastre de pin o +Parada), asegurar recálculo de ruta y precio
   const intermediateStopsRouteSig = intermediateStops
@@ -1494,21 +1488,8 @@ export default function SaraFletesEngine() {
 
           const pDest = destinationPointRef.current;
           if (pDest) {
-            try {
-              const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(pOrig, pDest);
-              setRutaCalculada(ruta);
-              setRutaActivaIndex(0);
-              const tarifa = SaraFreightPricingService.calcularTarifa(
-                ruta.distanciaKm,
-                weight,
-                vehicleType,
-                material
-              );
-              setTarifaEstimada(tarifa);
-              setProposedPrice(tarifa.tarifaSugeridaUSD);
-            } catch (err) {
-              console.error('Error recalculando ruta con nueva posición GPS:', err);
-            }
+            // Recalcular SIEMPRE respetando las paradas intermedias vigentes (nunca volver a la ruta sin paradas)
+            await recalcRouteRef.current(pOrig, intermediateStopsRef.current, pDest);
           }
         }
       },
@@ -1848,21 +1829,10 @@ export default function SaraFletesEngine() {
           setDestinationPoint(puntoDest);
         }
 
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(puntoOrig, puntoDest);
-        setRutaCalculada(ruta);
-
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          peso,
-          vehiculo,
-          mat
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(
-          typeof preservedPriceUSD === 'number' && preservedPriceUSD > 0
-            ? preservedPriceUSD
-            : tarifa.tarifaSugeridaUSD
-        );
+        await recalcRouteRef.current(puntoOrig, intermediateStopsRef.current, puntoDest);
+        if (typeof preservedPriceUSD === 'number' && preservedPriceUSD > 0) {
+          setProposedPrice(preservedPriceUSD);
+        }
       } else {
         const distAprox = 1.8;
         const tarifa = SaraFreightPricingService.calcularTarifa(distAprox, peso, vehiculo, mat);
