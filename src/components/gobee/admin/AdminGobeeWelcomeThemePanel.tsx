@@ -425,21 +425,19 @@ export function AdminGobeeWelcomeThemePanel({
                 alt="Cabecera oficial GoBee"
                 className="w-full h-auto block object-contain"
               />
-              {/* Fotografía Dinámica de Temporada debajo */}
-              <div className="relative h-24 -mt-1 overflow-hidden">
+              {/* Fotografía Dinámica de Temporada debajo (+20% y acople automático sin recortes) */}
+              <div className="relative h-28 overflow-hidden bg-white border-y border-amber-200/60">
+                <img
+                  src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-25 pointer-events-none"
+                />
                 <img
                   src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
                   alt="Preview temporada"
-                  className="w-full h-full object-cover"
+                  className="relative z-[1] w-full h-full object-contain object-center"
                 />
-                <div className="absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-[#EFF8FF] to-transparent" />
-                <svg
-                  viewBox="0 0 430 34"
-                  preserveAspectRatio="none"
-                  className="absolute bottom-0 inset-x-0 w-full h-5 text-[#FFFDF7]"
-                >
-                  <path d="M0,26 Q215,-6 430,26 L430,34 L0,34 Z" fill="currentColor" />
-                </svg>
               </div>
             </div>
             <div className="p-4 space-y-3">

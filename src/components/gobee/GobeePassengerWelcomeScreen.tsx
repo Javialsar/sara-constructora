@@ -192,51 +192,50 @@ export function GobeePassengerWelcomeScreen({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full bg-gradient-to-b from-[#FFFDF7] via-[#FFFDF7] to-[#FFF6D6] text-[#111827] flex flex-col items-center justify-center sm:py-6">
-      <div className="w-full max-w-[430px] min-h-[100dvh] sm:min-h-0 sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col justify-between overflow-hidden relative">
+    <div className="h-[100dvh] sm:min-h-[100dvh] sm:h-auto w-full bg-gradient-to-b from-[#FFFDF7] via-[#FFFDF7] to-[#FFF6D6] text-[#111827] flex flex-col items-center justify-center sm:py-6 overflow-hidden">
+      <div className="w-full max-w-[430px] h-[100dvh] sm:h-auto sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col justify-between overflow-hidden relative">
         {/* ================================================================ */}
         {/* 1. CABECERA FIJA OFICIAL GOBEE (LLAVE + ABEJA) + FOTO TEMPORADA  */}
         {/* ================================================================ */}
-        <div className="relative w-full overflow-hidden bg-gradient-to-b from-[#6CC6FF] via-[#BEE5FF] to-[#FFFDF7]">
+        <div className="relative w-full shrink-0 overflow-hidden bg-gradient-to-b from-[#6CC6FF] via-[#BEE5FF] to-[#FFFDF7]">
           {/* Bloque Superior FIJO: Identidad Oficial GoBee (sin recortes ni duplicados) */}
-          <div className="relative w-full">
+          <div className="relative w-full bg-[#77CEFF]">
             <img
               src="/gobee/welcome/gobee-key-header.jpg"
               alt="GoBee · Tu viaje seguro y placentero"
-              className="w-full h-auto block object-contain"
+              className="w-full max-h-[24dvh] sm:max-h-[210px] mx-auto block object-contain"
             />
             {/* Saludo discreto según hora del sistema */}
-            <div className="absolute top-2.5 right-3 z-10">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs border border-amber-300/80 text-[9.5px] font-black uppercase tracking-wider text-[#92400E] shadow-xs">
+            <div className="absolute top-2 right-2.5 z-10">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/90 backdrop-blur-xs border border-amber-300/80 text-[9px] font-black uppercase tracking-wider text-[#92400E] shadow-xs">
                 {greetingBadge}
               </span>
             </div>
           </div>
 
-          {/* Bloque Intermedio DINÁMICO: Fotografía de Temporada (desde /admin/fletes -> Portada & Temporadas) */}
-          <div className="relative w-full h-28 sm:h-32 -mt-1 overflow-hidden">
+          {/* Bloque Intermedio DINÁMICO (+20% altura, acople automático sin recortes) */}
+          <div className="relative w-full h-[136px] sm:h-[154px] overflow-hidden bg-white border-y border-amber-200/60">
+            {/* Fondo ambiental suavizado para rellenar los laterales si la foto es más angosta */}
+            <img
+              src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-25 pointer-events-none"
+            />
+            {/* Fotografía / Gráfica completa acoplada automáticamente a la sección sin cortes */}
             <img
               src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
               alt={activeTheme.name || 'Temporada GoBee'}
-              className="w-full h-full object-cover object-center"
+              className="relative z-[1] w-full h-full object-contain object-center"
             />
-            <div className="absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[#EFF8FF] via-[#EFF8FF]/60 to-transparent" />
             {activeTheme.tagline &&
               activeTheme.tagline.trim().toLowerCase() !== 'tu viaje seguro y placentero' && (
-                <div className="absolute top-2 inset-x-0 flex justify-center px-3 z-10">
+                <div className="absolute bottom-1.5 inset-x-0 flex justify-center px-3 z-10">
                   <span className="px-3 py-0.5 rounded-full bg-[#111827]/80 backdrop-blur-xs text-[#FDBE3B] text-[10px] font-black tracking-wide shadow">
                     {activeTheme.tagline}
                   </span>
                 </div>
               )}
-            <svg
-              viewBox="0 0 430 34"
-              preserveAspectRatio="none"
-              className="absolute bottom-0 inset-x-0 w-full h-7 text-[#FFFDF7]"
-              aria-hidden="true"
-            >
-              <path d="M0,26 Q215,-6 430,26 L430,34 L0,34 Z" fill="currentColor" />
-            </svg>
           </div>
         </div>
 
@@ -283,9 +282,9 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,252,240,0.92) 0%, rgba(255,248,225,0.68) 55%, rgba(253,190,59,0.22) 100%), ${HONEYCOMB_LIGHT_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] px-3.5 py-2.5 shadow-sm flex flex-col items-center text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full h-[156px] sm:h-[168px] rounded-3xl border-2 border-[#FDBE3B]/55 hover:border-[#FDBE3B] px-3.5 py-2.5 shadow-sm flex flex-col justify-between text-left transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
-                      <div className="w-full h-24 sm:h-28 rounded-2xl flex items-center justify-center overflow-hidden">
+                      <div className="w-full h-[90px] sm:h-[100px] rounded-2xl flex items-center justify-center overflow-hidden">
                         <img
                           src={slide.imageSrc}
                           alt={slide.title}
@@ -293,7 +292,7 @@ export function GobeePassengerWelcomeScreen({
                         />
                       </div>
 
-                      <div className="w-full mt-1.5 flex items-center justify-between gap-2.5">
+                      <div className="w-full flex items-center justify-between gap-2.5">
                         <div className="min-w-0">
                           <h2 className="font-display text-lg font-black text-[#111827] leading-tight truncate">
                             {slide.title}
@@ -316,34 +315,34 @@ export function GobeePassengerWelcomeScreen({
                         backgroundImage: `radial-gradient(circle at 80% 18%, rgba(253,190,59,0.22) 0%, rgba(15,23,42,0.88) 65%), ${HONEYCOMB_DARK_BG}`,
                         backgroundSize: '100% 100%, 48px 42px',
                       }}
-                      className="w-full rounded-3xl border-2 border-[#FDBE3B] p-4 shadow-md text-left flex flex-col justify-between min-h-[164px] sm:min-h-[180px] transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
+                      className="w-full h-[156px] sm:h-[168px] rounded-3xl border-2 border-[#FDBE3B] px-4 py-3 shadow-md text-left flex flex-col justify-between transition-all active:scale-[0.99] cursor-pointer relative overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[10px] font-black uppercase tracking-wider">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDBE3B]/20 border border-[#FDBE3B]/40 text-[#FDBE3B] text-[9.5px] font-black uppercase tracking-wider">
                           <Sparkles className="w-3 h-3" /> {slide.badge}
                         </span>
                         {slide.highlightValue && (
-                          <span className="font-mono tabular-nums text-base font-black px-3 py-1 rounded-xl bg-[#FDBE3B] text-[#111827]">
+                          <span className="font-mono tabular-nums text-xs font-black px-2.5 py-0.5 rounded-lg bg-[#FDBE3B] text-[#111827]">
                             {slide.highlightValue}
                           </span>
                         )}
                       </div>
 
-                      <div className="my-3 space-y-1.5">
-                        <h2 className="font-display text-2xl font-black text-white leading-tight">
+                      <div className="space-y-0.5 min-w-0">
+                        <h2 className="font-display text-lg font-black text-white leading-tight truncate">
                           {slide.title}
                         </h2>
-                        <p className="text-xs font-medium text-slate-300 leading-relaxed">
+                        <p className="text-[11px] font-medium text-slate-300 leading-snug line-clamp-2">
                           {slide.subtitle}
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                        <span className="text-xs font-black text-[#FDBE3B]">
+                      <div className="flex items-center justify-between pt-1.5 border-t border-white/10">
+                        <span className="text-[11px] font-black text-[#FDBE3B]">
                           Aprovechar promoción ahora
                         </span>
-                        <span className="w-9 h-9 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
-                          <ChevronRight className="w-5 h-5 stroke-[2.75]" />
+                        <span className="w-8 h-8 rounded-full bg-[#FDBE3B] text-[#111827] flex items-center justify-center shrink-0">
+                          <ChevronRight className="w-4 h-4 stroke-[2.75]" />
                         </span>
                       </div>
                     </button>
