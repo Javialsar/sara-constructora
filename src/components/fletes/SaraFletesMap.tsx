@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, Circle, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { CategoriaVehiculo, CATALOGO_VEHICULOS_SARA } from '@/lib/services/saraFreightPricingService';
+import type { GobeeTripStop } from '@/lib/gobee/dispatchRoutingConfig';
 
 export type MapLayerType = 'google_streets' | 'google_hybrid' | 'esri_satellite' | 'osm_streets';
 
@@ -92,6 +93,7 @@ export interface SaraFletesMapProps {
   precisionPinMode?: boolean;
   onConfirmPrecisionPin?: (lat: number, lng: number) => void;
   onCancelPrecisionPin?: () => void;
+  paradasCoords?: GobeeTripStop[];
 }
 
 // Generadores de Iconos L.divIcon personalizados para evitar problemas de assets externos
@@ -817,7 +819,8 @@ export default function SaraFletesMap({
   activeDriverTracking = null,
   precisionPinMode = false,
   onConfirmPrecisionPin,
-  onCancelPrecisionPin
+  onCancelPrecisionPin,
+  paradasCoords = []
 }: SaraFletesMapProps) {
   const [activeLayer, setActiveLayer] = useState<MapLayerType>('google_streets');
 
@@ -918,6 +921,28 @@ export default function SaraFletesMap({
             </Tooltip>
           </Marker>
         )}
+
+        {/* 2.9 Marcadores de Paradas Intermedias */}
+        {paradasCoords
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.status !== 'rejected')
+          .map((parada, idx) => (
+            <Marker
+              key={parada.id || `stop-pin-${idx}`}
+              position={[parada.lat, parada.lng]}
+              icon={L.divIcon({
+                className: 'gobee-stop-pin',
+                html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fbbf24;border:2px solid #fbbf24;font-weight:900;font-size:11px;box-shadow:0 4px 10px rgba(0,0,0,0.35);">P${idx + 1}</div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+              })}
+            >
+              <Tooltip direction="top" offset={[0, -16]} opacity={0.95} interactive={false}>
+                <div className="text-[11px] font-bold text-slate-900 bg-amber-100 px-2 py-0.5 rounded shadow pointer-events-none">
+                  🛑 Parada {idx + 1}: {parada.address}
+                </div>
+              </Tooltip>
+            </Marker>
+          ))}
 
         {/* 3. Marcador Punto de Descarga/Destino - Con Arrastre Manual Interactivo */}
         {destinoCoords && (

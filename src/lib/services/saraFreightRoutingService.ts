@@ -39,6 +39,13 @@ export interface RutaVialCalculada {
   rutasAlternativas?: RutaAlternativaVial[];
 }
 
+export interface RutaMultiParadaCalculada {
+  distanciaKm: number;
+  duracionMinutos: number;
+  coordenadasRuta: [number, number][];
+  fuente: 'osrm' | 'haversine';
+}
+
 export interface SugerenciaDireccion {
   id: string;
   titulo: string;
@@ -48,6 +55,8 @@ export interface SugerenciaDireccion {
   ciudad: string;
   provincia: string;
   tipo: 'hito' | 'puerto' | 'terminal' | 'via' | 'interseccion' | 'canton' | 'geo';
+  categoria?: string;
+  distanciaKm?: number;
 }
 
 export interface CantonInfo {
@@ -1395,17 +1404,35 @@ export class SaraFreightRoutingService {
     const sugerencias: SugerenciaDireccion[] = [];
     const idsAgregados = new Set<string>();
 
-    const agregarSugerencia = (sug: SugerenciaDireccion) => {
-      if (!idsAgregados.has(sug.id)) {
-        idsAgregados.add(sug.id);
-        sugerencias.push(sug);
-      }
+    const calcDistKm = (lat: number, lng: number): number | undefined => {
+      if (!ubicacionReferencia) return undefined;
+      return +this.calcularDistanciaHaversineKm(ubicacionReferencia[0], ubicacionReferencia[1], lat, lng).toFixed(2);
     };
 
-    // Detectar cantón activo de contexto
+    const agregarSugerencia = (sug: SugerenciaDireccion) => {
+      if (idsAgregados.has(sug.id)) return;
+      const distKm = sug.distanciaKm ?? calcDistKm(sug.lat, sug.lng);
+      const normTit = this.normalizar(sug.titulo);
+      // Evitar duplicados cercanos con el mismo título normalizado (< 80 m)
+      const existeDuplicado = sugerencias.some((prev) => {
+        const d = this.calcularDistanciaHaversineKm(prev.lat, prev.lng, sug.lat, sug.lng);
+        if (d > 0.08) return false;
+        const prevTit = this.normalizar(prev.titulo);
+        return prevTit === normTit || (prevTit.length >= 4 && normTit.length >= 4 && (prevTit.includes(normTit) || normTit.includes(prevTit)));
+      });
+      if (existeDuplicado) return;
+
+      idsAgregados.add(sug.id);
+      sugerencias.push({
+        ...sug,
+        distanciaKm: distKm,
+      });
+    };
+
+    // Detectar cantón activo de contexto (sin forzar Cariamanga si no hay coincidencia)
     let cantonDetectado = this.detectarCanton(norm, ubicacionReferencia);
-    
-    // Si no se detectó cantón por texto, buscar el cantón cuyas vías o intersecciones coincidan con la calle escrita
+
+    // Si no se detectó cantón por texto ni por GPS, buscar el cantón cuyas vías o intersecciones coincidan con la calle escrita
     if (!cantonDetectado) {
       const cleanSoloCalle = clean
         .replace(/\b(av\.?|avenida|calle|c\.|gral\.?|general|psje\.?|pasaje)\b/gi, ' ')
@@ -1452,12 +1479,9 @@ export class SaraFreightRoutingService {
       }
     }
 
-    if (!cantonDetectado) {
-      cantonDetectado = ubicacionReferencia ? null : CANTONES_ECUADOR.cariamanga;
-    }
     const cleanFon = this.normalizarFonetico(clean);
 
-    // 1. PRIORIDAD 1: Intersecciones exactas verificadas del cantón activo + Intersecciones dinámicas OSM en vivo
+    // 1. PRIORIDAD 1: Intersecciones exactas verificadas del cantón activo + Consultas paralelas en vivo (/api/fletes/intersections y /api/fletes/places)
     // Normalizar prefijos viales ("av.", "calle", "gral.") y detectar formato "Calle A y Calle B"
     const stripStreetPrefixes = (s: string) =>
       s
@@ -1482,7 +1506,7 @@ export class SaraFreightRoutingService {
       return m >= 1000 ? `${(m / 1000).toFixed(1)} km · Intersección vial` : `${m} m · Intersección vial`;
     };
 
-    // 1.A. Consulta paralela al motor real de intersecciones OSM (/api/fletes/intersections)
+    // 1.A. Consultas paralelas en cliente: intersecciones OSM + buscador nacional de comercios/POIs (/api/fletes/places)
     const refLatForInter = ubicacionReferencia?.[0] ?? cantonDetectado?.centroide[0];
     const refLngForInter = ubicacionReferencia?.[1] ?? cantonDetectado?.centroide[1];
     let liveOsmIntersections: Array<{
@@ -1491,23 +1515,64 @@ export class SaraFreightRoutingService {
       lng: number;
       distanceMeters: number;
     }> = [];
+    let liveEcuadorPlaces: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      fullLabel: string;
+      lat: number;
+      lng: number;
+      category?: string;
+      city?: string;
+      distanceKm?: number;
+      source?: string;
+    }> = [];
 
-    if (typeof window !== 'undefined' && primaryQuery.length >= 3 && refLatForInter && refLngForInter) {
-      try {
+    if (typeof window !== 'undefined') {
+      const fetchIntersections = async () => {
+        if (primaryQuery.length < 3 || !refLatForInter || !refLngForInter) return;
         const interUrl = `/api/fletes/intersections?street=${encodeURIComponent(primaryQuery)}&cross=${encodeURIComponent(crossQuery)}&lat=${refLatForInter.toFixed(5)}&lng=${refLngForInter.toFixed(5)}`;
         const ctrl = new AbortController();
         const tId = setTimeout(() => ctrl.abort(), 2000);
-        const interRes = await fetch(interUrl, { signal: ctrl.signal });
-        clearTimeout(tId);
-        if (interRes.ok) {
-          const interData = await interRes.json();
-          if (Array.isArray(interData?.intersections)) {
-            liveOsmIntersections = interData.intersections;
+        try {
+          const interRes = await fetch(interUrl, { signal: ctrl.signal });
+          if (interRes.ok) {
+            const interData = await interRes.json();
+            if (Array.isArray(interData?.intersections)) {
+              liveOsmIntersections = interData.intersections;
+            }
           }
+        } finally {
+          clearTimeout(tId);
         }
-      } catch {
-        // Fallback silencioso a intersecciones locales
-      }
+      };
+
+      const fetchPlaces = async () => {
+        const params = new URLSearchParams({ q: query.trim(), limit: '12' });
+        if (
+          ubicacionReferencia &&
+          Number.isFinite(ubicacionReferencia[0]) &&
+          Number.isFinite(ubicacionReferencia[1])
+        ) {
+          params.set('lat', ubicacionReferencia[0].toFixed(5));
+          params.set('lng', ubicacionReferencia[1].toFixed(5));
+        }
+        const ctrl = new AbortController();
+        const tId = setTimeout(() => ctrl.abort(), 2900);
+        try {
+          const placesRes = await fetch(`/api/fletes/places?${params.toString()}`, { signal: ctrl.signal });
+          if (placesRes.ok) {
+            const placesData = await placesRes.json();
+            if (Array.isArray(placesData?.results)) {
+              liveEcuadorPlaces = placesData.results;
+            }
+          }
+        } finally {
+          clearTimeout(tId);
+        }
+      };
+
+      await Promise.allSettled([fetchIntersections(), fetchPlaces()]);
     }
 
     // 1.B. Intersecciones verificadas locales del cantón activo
@@ -1684,18 +1749,53 @@ export class SaraFreightRoutingService {
       }
     }
 
-    // 5. PRIORIDAD 5: Photon API si hay menos de 5 sugerencias (con sesgo geográfico local)
-    if (sugerencias.length < 5) {
+    // 5. PRIORIDAD 5: Comercios, POIs y direcciones nacionales de las 24 provincias (/api/fletes/places)
+    const mapPlaceCategoryToTipo = (cat?: string): SugerenciaDireccion['tipo'] => {
+      if (cat === 'calle') return 'via';
+      if (cat === 'transporte') return 'terminal';
+      if (cat === 'comercio' || cat === 'salud' || cat === 'educacion') return 'hito';
+      return 'geo';
+    };
+
+    for (const place of liveEcuadorPlaces) {
+      if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) continue;
+      const distKm = typeof place.distanceKm === 'number' ? place.distanceKm : calcDistKm(place.lat, place.lng);
+      const distPrefix =
+        typeof distKm === 'number'
+          ? `${distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`} · `
+          : '';
+      agregarSugerencia({
+        id: place.id,
+        titulo: place.title,
+        subtitulo: `${distPrefix}${place.subtitle || 'Ecuador'}`,
+        lat: +place.lat.toFixed(5),
+        lng: +place.lng.toFixed(5),
+        ciudad: place.city || 'Ecuador',
+        provincia: 'Ecuador',
+        tipo: mapPlaceCategoryToTipo(place.category),
+        categoria: place.category,
+        distanciaKm: distKm,
+      });
+    }
+
+    // 6. Fallback directo a Photon solo en entorno server-side o si /api/fletes/places no retornó resultados (sin corte rígido de 35 km ni forzado de cantón)
+    if (liveEcuadorPlaces.length === 0 && sugerencias.length < 5) {
       try {
-        const refLat = ubicacionReferencia?.[0] ?? cantonDetectado?.centroide[0] ?? -1.8312;
-        const refLng = ubicacionReferencia?.[1] ?? cantonDetectado?.centroide[1] ?? -78.1834;
-        const searchTarget = cantonDetectado
-          ? `${clean} ${cantonDetectado.nombre.replace(/\(.*?\)/g, '').trim()} Ecuador`
-          : `${clean} Ecuador`;
-        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(searchTarget)}&lat=${refLat}&lon=${refLng}&limit=4`;
-        
+        const refLat = ubicacionReferencia?.[0] ?? -1.8312;
+        const refLng = ubicacionReferencia?.[1] ?? -78.1834;
+        const photonParams = new URLSearchParams({
+          q: `${query.trim()} Ecuador`,
+          limit: '6',
+          lang: 'es',
+        });
+        if (ubicacionReferencia) {
+          photonParams.set('lat', refLat.toFixed(5));
+          photonParams.set('lon', refLng.toFixed(5));
+        }
+        const photonUrl = `https://photon.komoot.io/api/?${photonParams.toString()}`;
+
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 1200);
+        const timeoutId = setTimeout(() => controller.abort(), 1600);
         const res = await fetch(photonUrl, { signal: controller.signal });
         clearTimeout(timeoutId);
 
@@ -1704,17 +1804,11 @@ export class SaraFreightRoutingService {
           if (data?.features) {
             for (const feat of data.features) {
               const [lon, lat] = feat.geometry.coordinates;
-              const props = feat.properties;
+              if (lat < -5.2 || lat > 1.7 || lon < -92 || lon > -75) continue;
+              const props = feat.properties || {};
               const name = props.name || props.street || query;
               const city = props.city || props.county || props.district || 'Ecuador';
               const state = props.state || '';
-
-              // Si hay cantón activo, filtrar puntos a más de 35 km
-              if (cantonDetectado) {
-                const dLat = (lat - cantonDetectado.centroide[0]) * 111;
-                const dLon = (lon - cantonDetectado.centroide[1]) * 111;
-                if (Math.sqrt(dLat * dLat + dLon * dLon) > 35) continue;
-              }
 
               agregarSugerencia({
                 id: `photon_${lat}_${lon}`,
@@ -1724,7 +1818,8 @@ export class SaraFreightRoutingService {
                 lng: +lon.toFixed(5),
                 ciudad: city,
                 provincia: state || 'Ecuador',
-                tipo: 'geo'
+                tipo: 'geo',
+                categoria: 'lugar',
               });
             }
           }
@@ -1732,6 +1827,18 @@ export class SaraFreightRoutingService {
       } catch {
         // Failsafe offline
       }
+    }
+
+    // Si hay GPS de referencia, ordenar sugerencias por distancia ascendente manteniendo relevancia para consultas explícitas
+    if (ubicacionReferencia) {
+      sugerencias.sort((a, b) => {
+        const distA = a.distanciaKm ?? 99999;
+        const distB = b.distanciaKm ?? 99999;
+        const nearbyA = distA <= 25;
+        const nearbyB = distB <= 25;
+        if (nearbyA !== nearbyB) return nearbyA ? -1 : 1;
+        return distA - distB;
+      });
     }
 
     return sugerencias.slice(0, 25);
@@ -2398,6 +2505,111 @@ export class SaraFreightRoutingService {
       distanciaKm: Math.max(0.8, distRealVialKm),
       duracionMinutos: durMinutos,
       coordenadasRuta: coordsInterpoladas
+    };
+  }
+
+  /**
+   * Calcula distancia geodésica en kilómetros usando la fórmula de Haversine.
+   */
+  static calcularDistanciaHaversineKm(
+    lat1: number,
+    lng1: number,
+    lat2: number,
+    lng2: number
+  ): number {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lng2 - lng1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+
+  /**
+   * Calcula una ruta vial multi-parada (origen -> paradas intermedias -> destino)
+   * usando OSRM con todos los waypoints, con fallback seguro Haversine tramo a tramo.
+   */
+  static async calcularRutaMultiParada(
+    origen: [number, number],
+    paradas: Array<{ lat: number; lng: number }>,
+    destino: [number, number]
+  ): Promise<RutaMultiParadaCalculada> {
+    const validStops = (paradas || []).filter(
+      (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+    );
+
+    const waypoints: [number, number][] = [
+      origen,
+      ...validStops.map((p): [number, number] => [p.lat, p.lng]),
+      destino,
+    ];
+
+    const coordsParam = waypoints
+      .map(([lat, lng]) => `${lng.toFixed(6)},${lat.toFixed(6)}`)
+      .join(';');
+
+    try {
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&steps=false`;
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch(osrmUrl, { signal: ctrl.signal });
+      clearTimeout(tid);
+
+      if (res.ok) {
+        const json = await res.json();
+        if (json.code === 'Ok' && Array.isArray(json.routes) && json.routes.length > 0) {
+          const route = json.routes[0];
+          const distKm = +(Number(route.distance) / 1000).toFixed(2);
+          const durMin = Math.round(Number(route.duration) / 60);
+          const coords: [number, number][] = Array.isArray(route.geometry?.coordinates)
+            ? route.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]])
+            : waypoints;
+
+          return {
+            distanciaKm: Math.max(0.1, distKm),
+            duracionMinutos: Math.max(1, durMin),
+            coordenadasRuta: coords,
+            fuente: 'osrm',
+          };
+        }
+      }
+    } catch {
+      // Fallback seguro a Haversine tramo a tramo
+    }
+
+    let totalDirectKm = 0;
+    const coordsInterpoladas: [number, number][] = [];
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const from = waypoints[i];
+      const to = waypoints[i + 1];
+      const segDirectKm = this.calcularDistanciaHaversineKm(from[0], from[1], to[0], to[1]);
+      totalDirectKm += segDirectKm;
+
+      const pasosTramo = Math.min(12, Math.max(4, Math.round(segDirectKm * 2)));
+      for (let s = i === 0 ? 0 : 1; s <= pasosTramo; s++) {
+        const frac = s / pasosTramo;
+        coordsInterpoladas.push([
+          +(from[0] + (to[0] - from[0]) * frac).toFixed(6),
+          +(from[1] + (to[1] - from[1]) * frac).toFixed(6),
+        ]);
+      }
+    }
+
+    const factorVial = totalDirectKm > 50 ? 1.35 : 1.25;
+    const distRealVialKm = +(totalDirectKm * factorVial).toFixed(2);
+    const durMinutos = Math.max(2, Math.round(distRealVialKm * 1.8) + validStops.length * 2);
+
+    return {
+      distanciaKm: Math.max(0.2, distRealVialKm),
+      duracionMinutos: durMinutos,
+      coordenadasRuta: coordsInterpoladas.length >= 2 ? coordsInterpoladas : waypoints,
+      fuente: 'haversine',
     };
   }
 }

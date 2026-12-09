@@ -99,6 +99,15 @@ import {
   saveDriverBankInfoAction,
   getDriverBankInfoAction
 } from '@/app/actions/saraFletesWalletActions';
+import {
+  type GobeeDispatchRoutingConfig,
+  DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG,
+  type GobeeTripStop,
+  type GobeeDetourProposal,
+  type GobeeDetourReason,
+  DETOUR_REASON_LABELS,
+  calculateDetourFairAdjustment,
+} from '@/lib/gobee/dispatchRoutingConfig';
 
 // Carga dinámica del mapa interactivo Leaflet sin SSR
 const SaraFletesMap = dynamic(() => import('@/components/fletes/SaraFletesMap'), {
@@ -443,6 +452,16 @@ export default function MiPerfilFletes() {
   const [driverHeading, setDriverHeading] = useState<number>(0);
   const [driverAccuracyM, setDriverAccuracyM] = useState<number>(15);
   const [gpsActiveReal, setGpsActiveReal] = useState<boolean>(false);
+  const driverLocationRef = useRef<[number, number]>(driverLocation);
+  const gpsActiveRealRef = useRef<boolean>(gpsActiveReal);
+  const [routingConfig, setRoutingConfig] = useState<GobeeDispatchRoutingConfig>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG
+  );
+  const [dispatchRadiusInfo, setDispatchRadiusInfo] = useState<{
+    urbanKm: number;
+    freightKm: number;
+    driverCoordsUsed?: boolean;
+  } | null>(null);
   const [driverCountry, setDriverCountry] = useState('Ecuador');
   const [driverProvince, setDriverProvince] = useState('Ecuador');
   const [driverCity, setDriverCity] = useState('Ubicación GPS');
@@ -451,6 +470,14 @@ export default function MiPerfilFletes() {
   const lastRerouteAtRef = useRef<number>(0);
   const arrivalAnnouncedRef = useRef<boolean>(false);
   const lastAnnouncedStepIdxRef = useRef<number>(0);
+
+  useEffect(() => {
+    driverLocationRef.current = driverLocation;
+  }, [driverLocation]);
+
+  useEffect(() => {
+    gpsActiveRealRef.current = gpsActiveReal;
+  }, [gpsActiveReal]);
 
   // Adquisición GPS continua en tiempo real (watchPosition + Filtro Kalman 2D)
   useEffect(() => {
@@ -515,6 +542,27 @@ export default function MiPerfilFletes() {
   const [tripProgressPercent, setTripProgressPercent] = useState<number>(0);
   const [completedTripSummary, setCompletedTripSummary] = useState<any>(null);
   const [isStartingTrip, setIsStartingTrip] = useState(false);
+
+  // Paradas intermedias y gestión de desvíos viales (Tarifa Justa)
+  const [activeTripStops, setActiveTripStops] = useState<GobeeTripStop[]>([]);
+  const [activeDetourProposal, setActiveDetourProposal] = useState<GobeeDetourProposal | null>(null);
+  const [respondingStopId, setRespondingStopId] = useState<string | null>(null);
+  const [isDetourModalOpen, setIsDetourModalOpen] = useState(false);
+  const [detourReason, setDetourReason] = useState<GobeeDetourReason>('accidente_vial');
+  const [detourExtraKm, setDetourExtraKm] = useState<string>('1.5');
+  const [detourNotes, setDetourNotes] = useState<string>('');
+  const [isSubmittingDetour, setIsSubmittingDetour] = useState(false);
+  const seenPendingStopIdsRef = useRef<Set<string>>(new Set());
+  const prevDetourStatusRef = useRef<GobeeDetourProposal['status'] | null>(null);
+
+  const detourPreview = useMemo(() => {
+    return calculateDetourFairAdjustment({
+      originalKm: Number(incomingRequest?.distanciaKm) || 3,
+      extraKm: Math.max(0, Number(detourExtraKm) || 0),
+      originalFareUSD: Number(incomingRequest?.valorRef) || 0,
+      config: routingConfig,
+    });
+  }, [incomingRequest?.distanciaKm, incomingRequest?.valorRef, detourExtraKm, routingConfig]);
 
   // Estados e-POD, SOS, Modo Rumbo a Casa y Balanzas MTOP
   const [isEpodModalOpen, setIsEpodModalOpen] = useState(false);
@@ -586,7 +634,8 @@ export default function MiPerfilFletes() {
   const speakIncomingTripAlert = (
     destinoText?: string,
     valorUSD?: number,
-    materialText?: string
+    materialText?: string,
+    paradasCount?: number
   ) => {
     if (tripAcceptedRef.current) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -607,6 +656,9 @@ export default function MiPerfilFletes() {
       let text = `Tienes una solicitud de ${serviceLabel}`;
       if (cleanAddress) {
         text += ` a la dirección ${cleanAddress}`;
+      }
+      if (typeof paradasCount === 'number' && paradasCount > 0) {
+        text += `, con ${paradasCount === 1 ? 'una parada intermedia' : `${paradasCount} paradas intermedias`}`;
       }
       if (spokenPrice) {
         text += `, por el valor de ${spokenPrice}`;
@@ -671,7 +723,8 @@ export default function MiPerfilFletes() {
     destinoText?: string,
     forceVoice = false,
     valorUSD?: number,
-    materialText?: string
+    materialText?: string,
+    paradasCount?: number
   ) => {
     if (typeof window === 'undefined') return;
     try {
@@ -706,7 +759,7 @@ export default function MiPerfilFletes() {
       }
       // Reproducir voz en español justo después del tono de alerta
       setTimeout(() => {
-        speakIncomingTripAlert(destinoText, valorUSD, materialText);
+        speakIncomingTripAlert(destinoText, valorUSD, materialText, paradasCount);
       }, 320);
       if (origenText && 'Notification' in window && Notification.permission === 'granted') {
         const priceSuffix =
@@ -745,7 +798,8 @@ export default function MiPerfilFletes() {
         incomingRequest.destino,
         false,
         incomingRequest.valorRef,
-        incomingRequest.material
+        incomingRequest.material,
+        Array.isArray(incomingRequest.paradas) ? incomingRequest.paradas.length : 0
       );
     }, 3500);
     return () => {
@@ -763,9 +817,22 @@ export default function MiPerfilFletes() {
     const pollLiveRequests = async () => {
       if (cancelled || balanceRef.current < 1.0) return;
       try {
-        const res = await fetch('/api/fletes/dispatch', { cache: 'no-store' });
+        const [dLat, dLng] = driverLocationRef.current;
+        const qs =
+          Number.isFinite(dLat) &&
+          Number.isFinite(dLng) &&
+          (Math.abs(dLat) > 0.001 || Math.abs(dLng) > 0.001)
+            ? `?lat=${dLat.toFixed(6)}&lng=${dLng.toFixed(6)}`
+            : '';
+        const res = await fetch(`/api/fletes/dispatch${qs}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
+        if (data?.routingConfig) {
+          setRoutingConfig(data.routingConfig as GobeeDispatchRoutingConfig);
+        }
+        if (data?.dispatchRadiusApplied) {
+          setDispatchRadiusInfo(data.dispatchRadiusApplied);
+        }
         const list = Array.isArray(data?.requests) ? data.requests : [];
         if (list.length === 0) {
           // Si ya no hay solicitudes pendientes en BD y el conductor no ha aceptado viaje, limpiar tarjeta obsoleta
@@ -784,6 +851,12 @@ export default function MiPerfilFletes() {
         }
 
         const reqId = String(latest.id);
+        const latestParadas: GobeeTripStop[] = Array.isArray(latest.paradas)
+          ? (latest.paradas as GobeeTripStop[])
+          : [];
+        const latestDetour: GobeeDetourProposal | null = latest.detourProposal || null;
+        const fallbackDriverCoords = driverLocationRef.current;
+
         let isNew = false;
         setIncomingRequest((prev: any) => {
           if (
@@ -808,14 +881,18 @@ export default function MiPerfilFletes() {
             valorRef: Number(latest.tarifa) || 2.0,
             distanciaKm: Number(latest.distancia_km) || 1.5,
             duracionMinutos: Number(latest.duracion_minutos) || 5,
+            driverDistanceKm:
+              typeof latest.driver_distance_km === 'number' ? latest.driver_distance_km : undefined,
+            paradas: latestParadas,
+            detourProposal: latestDetour,
             coordsOrigen:
               typeof latest.origen_lat === 'number' && typeof latest.origen_lng === 'number'
                 ? [latest.origen_lat, latest.origen_lng]
-                : [-4.32794, -79.561116],
+                : fallbackDriverCoords,
             coordsDestino:
               typeof latest.destino_lat === 'number' && typeof latest.destino_lng === 'number'
                 ? [latest.destino_lat, latest.destino_lng]
-                : [-4.3314, -79.5535],
+                : [fallbackDriverCoords[0] + 0.005, fallbackDriverCoords[1] + 0.005],
             codigoAcceso: latest.codigo_acceso || '',
           };
         });
@@ -823,8 +900,18 @@ export default function MiPerfilFletes() {
         if (isNew) {
           setTripAccepted(false);
           setTripState('idle');
+          setActiveTripStops(latestParadas);
+          setActiveDetourProposal(latestDetour);
+          prevDetourStatusRef.current = latestDetour?.status || null;
           const latestTarifa = Number(latest.tarifa_acordada || latest.tarifa || 0);
-          playRadarAlertSound(latest.origen, latest.destino, true, latestTarifa, latest.material);
+          playRadarAlertSound(
+            latest.origen,
+            latest.destino,
+            true,
+            latestTarifa,
+            latest.material,
+            latestParadas.length
+          );
           showToast(`🚨 ¡Nuevo pedido real recibido!: ${latest.origen} → ${latest.destino}`);
         }
       } catch {
@@ -1138,6 +1225,13 @@ export default function MiPerfilFletes() {
     setAccessCode(null);
     setInputPin('');
     setIncomingRequest(null);
+    setActiveTripStops([]);
+    setActiveDetourProposal(null);
+    setRespondingStopId(null);
+    setIsDetourModalOpen(false);
+    setDetourNotes('');
+    seenPendingStopIdsRef.current.clear();
+    prevDetourStatusRef.current = null;
     setNavSteps([]);
     setActiveNavStepIndex(0);
     setRemainingMetersToTurn(0);
@@ -1371,6 +1465,13 @@ export default function MiPerfilFletes() {
     setTripState('heading_to_pickup');
     setAccessCode(code);
     setInputPin(code); // precargado para facilitar testing
+    if (Array.isArray(incomingRequest.paradas)) {
+      setActiveTripStops(incomingRequest.paradas as GobeeTripStop[]);
+    }
+    if (incomingRequest.detourProposal) {
+      setActiveDetourProposal(incomingRequest.detourProposal as GobeeDetourProposal);
+      prevDetourStatusRef.current = incomingRequest.detourProposal.status || null;
+    }
 
     // Emisión en tiempo real de aceptación al cliente (Realtime + BD /api/fletes/dispatch)
     fetch('/api/fletes/dispatch', {
@@ -1428,6 +1529,167 @@ export default function MiPerfilFletes() {
     const timer = setInterval(sendGps, 2500);
     return () => clearInterval(timer);
   }, [tripAccepted, incomingRequest?.codigoAcceso, driverLocation?.[0], driverLocation?.[1]]);
+
+  // Sincronización en tiempo real de paradas intermedias, respuestas de desvíos y tarifa acordada durante el viaje activo
+  useEffect(() => {
+    if (
+      !tripAccepted ||
+      !incomingRequest?.codigoAcceso ||
+      (tripState !== 'heading_to_pickup' && tripState !== 'in_transit')
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const codigo = String(incomingRequest.codigoAcceso);
+
+    const syncActiveTripAdjustments = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch(
+          `/api/fletes/dispatch?codigoAcceso=${encodeURIComponent(codigo)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+
+        if (data?.routingConfig) {
+          setRoutingConfig(data.routingConfig as GobeeDispatchRoutingConfig);
+        }
+
+        const nextStops: GobeeTripStop[] = Array.isArray(data?.paradas) ? data.paradas : [];
+        for (const stop of nextStops) {
+          if (
+            stop.status === 'pending' &&
+            stop.addedMidTrip &&
+            !seenPendingStopIdsRef.current.has(stop.id)
+          ) {
+            seenPendingStopIdsRef.current.add(stop.id);
+            showToast('🛑 El pasajero solicitó una parada intermedia en ruta');
+          }
+        }
+        setActiveTripStops(nextStops);
+
+        const nextDetour: GobeeDetourProposal | null = data?.detourProposal || null;
+        const prevStatus = prevDetourStatusRef.current;
+        const nextStatus = nextDetour?.status || null;
+        if (prevStatus === 'pending' && nextStatus === 'accepted') {
+          showToast('✅ Pasajero aceptó el ajuste de tarifa por desvío');
+          if (nextDetour && Number(nextDetour.proposedTotalUSD) > 0) {
+            setIncomingRequest((prev: any) =>
+              prev ? { ...prev, valorRef: Number(nextDetour.proposedTotalUSD) } : prev
+            );
+          }
+        } else if (prevStatus === 'pending' && nextStatus === 'rejected') {
+          showToast('ℹ️ El pasajero prefirió mantener la tarifa original');
+        }
+        prevDetourStatusRef.current = nextStatus;
+        setActiveDetourProposal(nextDetour);
+
+        const syncedTarifa = Number(data?.request?.tarifa_acordada);
+        if (Number.isFinite(syncedTarifa) && syncedTarifa > 0) {
+          setIncomingRequest((prev: any) => {
+            if (!prev) return prev;
+            if (Math.abs(Number(prev.valorRef || 0) - syncedTarifa) < 0.005) return prev;
+            return { ...prev, valorRef: syncedTarifa };
+          });
+        }
+      } catch {
+        // Silenciar error transitorio de red
+      }
+    };
+
+    syncActiveTripAdjustments();
+    const timer = setInterval(syncActiveTripAdjustments, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [tripAccepted, tripState, incomingRequest?.codigoAcceso]);
+
+  // Aceptar o rechazar una parada intermedia solicitada en ruta por el pasajero
+  const handleRespondMidTripStop = async (stopId: string, decision: 'accepted' | 'rejected') => {
+    const codigo = incomingRequest?.codigoAcceso || accessCode;
+    if (!codigo || respondingStopId) return;
+    setRespondingStopId(stopId);
+    try {
+      const res = await fetch('/api/fletes/dispatch', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codigoAcceso: codigo,
+          action: 'respond_stop',
+          stopId,
+          decision,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showToast(`⚠️ ${data?.error || 'No se pudo procesar la respuesta de parada intermedia.'}`);
+        return;
+      }
+      if (Array.isArray(data.paradas)) {
+        setActiveTripStops(data.paradas as GobeeTripStop[]);
+      }
+      const nextFare = Number(data.tarifa_acordada ?? data.tarifaAcordada);
+      if (decision === 'accepted' && Number.isFinite(nextFare) && nextFare > 0) {
+        setIncomingRequest((prev: any) => (prev ? { ...prev, valorRef: nextFare } : prev));
+        showToast(`✅ Parada intermedia aceptada · Nueva tarifa $${nextFare.toFixed(2)} USD`);
+      } else if (decision === 'accepted') {
+        showToast('✅ Parada intermedia aceptada y añadida a tu ruta.');
+      } else {
+        showToast('ℹ️ Parada intermedia rechazada. Se mantiene tu ruta original.');
+      }
+    } catch {
+      showToast('⚠️ Error de conexión al responder la parada intermedia.');
+    } finally {
+      setRespondingStopId(null);
+    }
+  };
+
+  // Reportar desvío vial / vía cerrada al pasajero y a la central (Tarifa Justa)
+  const handleSubmitDetour = async () => {
+    const codigo = incomingRequest?.codigoAcceso || accessCode;
+    if (!codigo || isSubmittingDetour) return;
+    const parsedExtraKm = Math.max(0, Number(detourExtraKm) || 0);
+    setIsSubmittingDetour(true);
+    try {
+      const res = await fetch('/api/fletes/dispatch', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codigoAcceso: codigo,
+          action: 'report_detour',
+          reason: detourReason,
+          extraKm: parsedExtraKm,
+          originalKm: Number(incomingRequest?.distanciaKm) || 3,
+          notes: detourNotes.trim() || undefined,
+          driverLat: driverLocation[0],
+          driverLng: driverLocation[1],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showToast(`⚠️ ${data?.error || 'No se pudo registrar el reporte de desvío vial.'}`);
+        return;
+      }
+      const proposal = (data.detourProposal || null) as GobeeDetourProposal | null;
+      setActiveDetourProposal(proposal);
+      prevDetourStatusRef.current = proposal?.status || null;
+      setIsDetourModalOpen(false);
+      setDetourNotes('');
+      if (data.withinFreeTolerance) {
+        showToast('ℹ️ Desvío menor registrado dentro de la banda gratuita ($0.00 adicional).');
+      } else {
+        const extraStr = proposal ? `+$${proposal.extraFeeUSD.toFixed(2)} USD` : '';
+        showToast(`⚠️ Desvío enviado al pasajero y central (${extraStr}). Esperando confirmación.`);
+      }
+    } catch {
+      showToast('⚠️ Error de conexión al enviar el desvío vial.');
+    } finally {
+      setIsSubmittingDetour(false);
+    }
+  };
 
   // INICIAR EL FLETE TRAS VALIDAR EL CÓDIGO GENERADO ENTRE CLIENTE Y CONDUCTOR (DÉBITO DE COMISIÓN)
   const handleStartTrip = async () => {
@@ -1942,6 +2204,13 @@ export default function MiPerfilFletes() {
             <span className="inline-flex bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
               Activo
             </span>
+            <span
+              className="inline-flex items-center gap-1 bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full font-mono tabular-nums"
+              title={`Radio urbano ${dispatchRadiusInfo?.urbanKm ?? routingConfig.urbanDispatchRadiusKm} km · Carga pesada ${dispatchRadiusInfo?.freightKm ?? routingConfig.freightDispatchRadiusKm} km`}
+            >
+              <MapPin className="w-3 h-3 text-sky-400" />
+              Zona GPS · {dispatchRadiusInfo?.urbanKm ?? routingConfig.urbanDispatchRadiusKm} km
+            </span>
             <SaraNetworkStatusPill />
             <button
               type="button"
@@ -2327,6 +2596,9 @@ export default function MiPerfilFletes() {
                     <span className="text-slate-300 font-bold">
                       {balance < 1.00 ? 'Radar En Pausa (Sin Saldo)' : `Transmitiendo en ${driverCity}`}
                     </span>
+                    <span className="text-[10px] font-mono font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full tabular-nums">
+                      Zona GPS · {dispatchRadiusInfo?.urbanKm ?? routingConfig.urbanDispatchRadiusKm} km
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2340,6 +2612,15 @@ export default function MiPerfilFletes() {
                   origenNombre={incomingRequest?.origen}
                   destinoNombre={incomingRequest?.destino}
                   vehiculosCercanos={choferVehiculoMapa}
+                  paradasCoords={
+                    activeTripStops.length > 0
+                      ? activeTripStops.filter((s) => s.status !== 'rejected')
+                      : Array.isArray(incomingRequest?.paradas)
+                        ? (incomingRequest.paradas as GobeeTripStop[]).filter(
+                            (s) => s.status !== 'rejected'
+                          )
+                        : []
+                  }
                   rutaCoordenadas={incomingRequest ? (
                     incomingRequest.coordenadasRuta && incomingRequest.coordenadasRuta.length > 0
                       ? incomingRequest.coordenadasRuta
@@ -2389,11 +2670,18 @@ export default function MiPerfilFletes() {
                     <div className="fixed bottom-3 inset-x-2.5 lg:absolute lg:inset-x-auto lg:bottom-auto lg:top-4 lg:right-4 z-[550] lg:max-w-sm lg:w-full bg-slate-900/95 backdrop-blur-md border-2 border-amber-500 p-3.5 sm:p-4 rounded-2xl shadow-2xl animate-in slide-in-from-bottom duration-200 space-y-2.5 max-h-[60dvh] overflow-y-auto">
                       {/* Fila superior: Tipo + Precio + Distancia */}
                       <div className="flex items-center justify-between gap-2">
-                        <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 shrink-0">
-                          <Sparkles className="w-3 h-3" />
-                          {esViajePasajeros ? 'Nuevo Viaje' : 'Nuevo Flete'}
-                        </span>
-                        <div className="flex items-baseline gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 shrink-0">
+                            <Sparkles className="w-3 h-3" />
+                            {esViajePasajeros ? 'Nuevo Viaje' : 'Nuevo Flete'}
+                          </span>
+                          {typeof incomingRequest.driverDistanceKm === 'number' && (
+                            <span className="text-[10px] font-mono font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full truncate tabular-nums">
+                              a {incomingRequest.driverDistanceKm.toFixed(1)} km de ti
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-baseline gap-2 shrink-0">
                           <span className="text-[11px] font-mono text-slate-400">
                             {incomingRequest.distanciaKm} km
                           </span>
@@ -2403,7 +2691,7 @@ export default function MiPerfilFletes() {
                         </div>
                       </div>
 
-                      {/* Ruta compacta Origen -> Destino */}
+                      {/* Ruta compacta Origen -> Paradas -> Destino */}
                       <div className="space-y-1.5 text-xs text-slate-200 bg-slate-950/90 px-3 py-2.5 rounded-xl border border-slate-800">
                         <div className="flex items-start gap-2">
                           <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"></span>
@@ -2412,6 +2700,18 @@ export default function MiPerfilFletes() {
                             <strong className="text-white">{incomingRequest.origen}</strong>
                           </p>
                         </div>
+                        {Array.isArray(incomingRequest.paradas) &&
+                          (incomingRequest.paradas as GobeeTripStop[])
+                            .filter((s) => s.status !== 'rejected')
+                            .map((stop, idx) => (
+                              <div key={stop.id || idx} className="flex items-start gap-2">
+                                <span className="w-2 h-2 rounded-full bg-cyan-400 mt-1.5 shrink-0"></span>
+                                <p className="line-clamp-1">
+                                  <span className="text-cyan-300 font-mono font-bold">P{idx + 1} · </span>
+                                  <span className="text-slate-100">{stop.address}</span>
+                                </p>
+                              </div>
+                            ))}
                         <div className="flex items-start gap-2">
                           <span className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shrink-0"></span>
                           <p className="line-clamp-1">
@@ -2482,8 +2782,72 @@ export default function MiPerfilFletes() {
                 })()}
 
                 {/* OVERLAY: PANEL COMPACTO DE VIAJE EN CURSO (FIXED EN MÓVIL PARA NUNCA RECORTARSE BAJO BARRA DEL NAVEGADOR) */}
-                {tripAccepted && (
-                  <div className="fixed bottom-3 inset-x-2.5 lg:absolute lg:bottom-5 lg:left-5 lg:right-24 z-[550] bg-slate-900/95 backdrop-blur-md border border-amber-500/40 p-3 sm:p-4 rounded-2xl shadow-2xl animate-in slide-in-from-bottom duration-200">
+                {tripAccepted && (() => {
+                  const visibleStops = (
+                    activeTripStops.length > 0
+                      ? activeTripStops
+                      : Array.isArray(incomingRequest?.paradas)
+                        ? (incomingRequest.paradas as GobeeTripStop[])
+                        : []
+                  ).filter((s) => s.status !== 'rejected');
+                  const pendingMidTripStops = activeTripStops.filter(
+                    (s) => s.status === 'pending' && s.addedMidTrip
+                  );
+
+                  return (
+                  <div className="fixed bottom-3 inset-x-2.5 lg:absolute lg:bottom-5 lg:left-5 lg:right-24 z-[550] bg-slate-900/95 backdrop-blur-md border border-amber-500/40 p-3 sm:p-4 rounded-2xl shadow-2xl animate-in slide-in-from-bottom duration-200 space-y-2.5 max-h-[65dvh] overflow-y-auto">
+                    {/* SOLICITUDES DE PARADA INTERMEDIA EN RUTA PENDIENTES DE APROBACIÓN */}
+                    {pendingMidTripStops.length > 0 && (
+                      <div className="space-y-2">
+                        {pendingMidTripStops.map((stop) => {
+                          const feeUsd = Number(stop.extraFeeUSD ?? routingConfig.stopExtraFeeUSD);
+                          const isBusy = respondingStopId === stop.id;
+                          return (
+                            <div
+                              key={stop.id}
+                              className="bg-cyan-950/85 border border-cyan-400/60 rounded-xl p-3 space-y-2 shadow-lg"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                                    🛑 Nueva parada solicitada en ruta
+                                  </span>
+                                  <p className="text-xs font-bold text-white mt-0.5 break-words">
+                                    {stop.address}
+                                  </p>
+                                  {stop.note && (
+                                    <p className="text-[11px] text-cyan-200/80 mt-0.5">
+                                      Nota: {stop.note}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="text-xs font-mono font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 rounded-lg shrink-0 tabular-nums">
+                                  +${feeUsd.toFixed(2)} USD
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(respondingStopId)}
+                                  onClick={() => void handleRespondMidTripStop(stop.id, 'rejected')}
+                                  className="min-h-[44px] bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                                >
+                                  {isBusy ? 'Procesando...' : 'Rechazar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(respondingStopId)}
+                                  onClick={() => void handleRespondMidTripStop(stop.id, 'accepted')}
+                                  className="min-h-[44px] bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 text-slate-950 font-black rounded-xl text-xs transition-colors cursor-pointer"
+                                >
+                                  {isBusy ? 'Aplicando...' : `Aceptar parada (+$${feeUsd.toFixed(2)})`}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     
                     {/* ESTADO 1: EN CAMINO A RECOGER (ESPERANDO PIN PARA INICIAR) */}
                     {tripState === 'heading_to_pickup' && (
@@ -2495,6 +2859,11 @@ export default function MiPerfilFletes() {
                               <span className="text-[11px] font-black uppercase tracking-wider text-amber-400 truncate">
                                 Paso 1 · En camino a recoger
                               </span>
+                              {typeof incomingRequest?.driverDistanceKm === 'number' && (
+                                <span className="text-[10px] font-mono font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full shrink-0 tabular-nums">
+                                  a {incomingRequest.driverDistanceKm.toFixed(1)} km de ti
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               {incomingRequest?.distanciaKm && (
@@ -2503,7 +2872,7 @@ export default function MiPerfilFletes() {
                                 </span>
                               )}
                               <span className="text-sm font-mono font-black text-emerald-400 tabular-nums">
-                                ${incomingRequest?.valorRef ? incomingRequest.valorRef.toFixed(2) : '3.50'}
+                                ${incomingRequest?.valorRef ? Number(incomingRequest.valorRef).toFixed(2) : '3.50'}
                               </span>
                             </div>
                           </div>
@@ -2513,6 +2882,18 @@ export default function MiPerfilFletes() {
                               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                               <span className="truncate font-bold">{incomingRequest?.origen || 'Punto de recogida'}</span>
                             </p>
+                            {visibleStops.map((stop, idx) => (
+                              <p key={stop.id || idx} className="flex items-center gap-2 text-cyan-200 truncate">
+                                <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
+                                <span className="truncate">
+                                  <span className="font-mono font-bold text-cyan-300">P{idx + 1} · </span>
+                                  {stop.address}
+                                  {stop.status === 'pending' && (
+                                    <span className="ml-1.5 text-[10px] text-amber-300 font-bold">(pendiente)</span>
+                                  )}
+                                </span>
+                              </p>
+                            ))}
                             <p className="flex items-center gap-2 text-slate-300 truncate">
                               <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
                               <span className="truncate">{incomingRequest?.destino || 'Destino'}</span>
@@ -2575,10 +2956,66 @@ export default function MiPerfilFletes() {
                               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                               Paso 2 · En ruta al destino
                             </span>
-                            <span className="text-[11px] font-mono font-bold text-slate-300 tabular-nums">
-                              {tripProgressPercent}% · PIN {accessCode} ✓
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[11px] font-mono font-bold text-slate-300 tabular-nums">
+                                {tripProgressPercent}% · PIN {accessCode} ✓
+                              </span>
+                              {incomingRequest?.valorRef ? (
+                                <span className="text-xs font-mono font-black text-emerald-400 tabular-nums">
+                                  ${Number(incomingRequest.valorRef).toFixed(2)}
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
+
+                          {/* Píldora de estado de desvío vial si existe */}
+                          {activeDetourProposal && (
+                            <div
+                              className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 ${
+                                activeDetourProposal.status === 'pending'
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                                  : activeDetourProposal.status === 'accepted' &&
+                                      !activeDetourProposal.withinFreeTolerance &&
+                                      activeDetourProposal.extraFeeUSD > 0
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                                    : 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+                              }`}
+                            >
+                              {activeDetourProposal.status === 'pending' ? (
+                                <span>
+                                  ⏳ Ajuste por desvío (+${activeDetourProposal.extraFeeUSD.toFixed(2)}) esperando confirmación del pasajero...
+                                </span>
+                              ) : activeDetourProposal.status === 'accepted' &&
+                                !activeDetourProposal.withinFreeTolerance &&
+                                activeDetourProposal.extraFeeUSD > 0 ? (
+                                <span>
+                                  ✅ Desvío aprobado · Nueva tarifa ${activeDetourProposal.proposedTotalUSD.toFixed(2)}
+                                </span>
+                              ) : activeDetourProposal.status === 'accepted' ? (
+                                <span>
+                                  ℹ️ Desvío menor registrado · Sin recargo ($0.00)
+                                </span>
+                              ) : (
+                                <span>
+                                  ℹ️ Desvío registrado · Se mantiene tarifa original
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {visibleStops.length > 0 && (
+                            <div className="bg-slate-950/80 border border-cyan-500/25 rounded-lg px-2.5 py-1.5 space-y-1 text-[11px]">
+                              {visibleStops.map((stop, idx) => (
+                                <p key={stop.id || idx} className="flex items-center gap-1.5 text-cyan-200 truncate">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"></span>
+                                  <span className="truncate">
+                                    <span className="font-mono font-bold text-cyan-300">P{idx + 1} · </span>
+                                    {stop.address}
+                                  </span>
+                                </p>
+                              ))}
+                            </div>
+                          )}
 
                           <p className="text-xs text-slate-200 truncate">
                             <span className="text-slate-400">Destino: </span>
@@ -2596,19 +3033,31 @@ export default function MiPerfilFletes() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={handleCompleteTrip}
-                          className="w-full lg:w-auto min-h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black px-6 rounded-xl text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 active:scale-95 cursor-pointer shrink-0"
-                        >
-                          <CheckCircle className="w-4 h-4" />
-                          <span>Finalizar Viaje</span>
-                        </button>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setIsDetourModalOpen(true)}
+                            className="w-full sm:w-auto min-h-[48px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/60 font-bold px-4 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer whitespace-nowrap"
+                          >
+                            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                            <span>⚠️ Desvío / Vía cerrada</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleCompleteTrip}
+                            className="w-full sm:w-auto min-h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black px-6 rounded-xl text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 active:scale-95 cursor-pointer shrink-0"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            <span>Finalizar Viaje</span>
+                          </button>
+                        </div>
                       </div>
                     )}
 
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* MODAL DE CELEBRACIÓN Y RESUMEN FINANCIERO DEL FLETE COMPLETADO */}
                 {tripState === 'completed' && completedTripSummary && (
@@ -4337,6 +4786,197 @@ export default function MiPerfilFletes() {
           setIsBiometricModalOpen(false);
         }}
       />
+
+      {/* MODAL / SHEET: REPORTAR DESVÍO VIAL (TARIFA JUSTA) */}
+      {isDetourModalOpen && (
+        <div
+          className="fixed inset-0 z-[700] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => !isSubmittingDetour && setIsDetourModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg bg-slate-900 border-t sm:border border-amber-500/50 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">
+                    Reportar Desvío Vial (Tarifa Justa)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Notifica al pasajero y a la central con cálculo transparente.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingDetour}
+                onClick={() => setIsDetourModalOpen(false)}
+                aria-label="Cerrar modal de desvío"
+                className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Selector de 4 motivos */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-300">
+                Motivo del desvío
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(Object.entries(DETOUR_REASON_LABELS) as Array<[GobeeDetourReason, string]>).map(
+                  ([key, label]) => {
+                    const active = detourReason === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setDetourReason(key)}
+                        className={`min-h-[46px] px-3 py-2.5 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm'
+                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+
+            {/* Km adicionales estimados + chips rápidos */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-300">
+                Km adicionales estimados por el desvío
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="300"
+                  inputMode="decimal"
+                  value={detourExtraKm}
+                  onChange={(e) => setDetourExtraKm(e.target.value)}
+                  className="w-28 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2.5 text-sm font-mono font-black text-white tabular-nums outline-none"
+                />
+                <span className="text-xs font-bold text-slate-400">km extras</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['0.5', '1.0', '1.5', '2.5', '4.0'].map((chip) => {
+                  const selected = Number(detourExtraKm) === Number(chip);
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setDetourExtraKm(chip)}
+                      className={`min-h-[36px] px-3 rounded-lg text-xs font-mono font-bold border transition-all cursor-pointer tabular-nums ${
+                        selected
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      +{chip} km
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Previsualización EN VIVO de Tarifa Justa */}
+            {detourPreview.withinFreeTolerance ? (
+              <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-3.5 text-xs text-emerald-200 space-y-1">
+                <p className="font-black text-emerald-300 flex items-center gap-1.5">
+                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  Sin cobro adicional ($0.00)
+                </p>
+                <p className="leading-relaxed">
+                  Dentro de la banda gratuita de tolerancia ({routingConfig.detourFreeTolerancePct}% o{' '}
+                  {routingConfig.detourFreeToleranceMeters}m). Se registrará como aviso vial sin cobro adicional ($0.00).
+                </p>
+              </div>
+            ) : (
+              <div className="bg-slate-950 border border-amber-500/40 rounded-2xl p-3.5 text-xs space-y-1.5">
+                <div className="flex justify-between text-slate-300">
+                  <span>Km adicionales:</span>
+                  <span className="font-mono font-bold tabular-nums">
+                    +{(Math.max(0, Number(detourExtraKm) || 0)).toFixed(2)} km
+                  </span>
+                </div>
+                <div className="flex justify-between text-emerald-300">
+                  <span>Banda gratuita descontada:</span>
+                  <span className="font-mono font-bold tabular-nums">
+                    -{detourPreview.freeAllowanceKm.toFixed(2)} km
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-300">
+                  <span>Km facturables:</span>
+                  <span className="font-mono font-bold tabular-nums">
+                    {detourPreview.billableExtraKm.toFixed(2)} km × ${routingConfig.detourExtraKmRateUSD.toFixed(2)}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-amber-300 font-black">
+                  <span>Ajuste sugerido:</span>
+                  <span className="font-mono tabular-nums text-sm">
+                    +${detourPreview.extraFeeUSD.toFixed(2)} · Nuevo total: ${detourPreview.proposedTotalUSD.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Nota breve opcional */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-300">
+                Nota breve (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={240}
+                value={detourNotes}
+                onChange={(e) => setDetourNotes(e.target.value)}
+                placeholder="Ej. Cierre en Av. Amazonas por choque"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-amber-400 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none"
+              />
+            </div>
+
+            {/* Botones de acción */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSubmittingDetour}
+                onClick={() => setIsDetourModalOpen(false)}
+                className="min-h-[48px] rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-bold text-xs cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingDetour}
+                onClick={() => void handleSubmitDetour()}
+                className="min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer"
+              >
+                {isSubmittingDetour ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Enviando...</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>Enviar al Pasajero y Central</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <SaraFletesExitConfirmModal
         isOpen={driverExitModalOpen}

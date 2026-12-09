@@ -1,7 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Shield, Zap, CheckCircle, Save, Star, Plus, Trash2, Check, Clock, BellRing, Sparkles, Send } from 'lucide-react';
+import {
+  Settings,
+  Shield,
+  Zap,
+  CheckCircle,
+  Save,
+  Star,
+  Plus,
+  Trash2,
+  Check,
+  Clock,
+  BellRing,
+  Sparkles,
+  Send,
+  Navigation,
+  AlertTriangle,
+} from 'lucide-react';
 import { saveFletesPlanes } from '@/lib/fletes-data';
 import { SaraFletesRealtimeService, PlanConfigItem } from '@/lib/services/saraFletesRealtimeService';
+import {
+  DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG,
+  type GobeeDispatchRoutingConfig,
+} from '@/lib/gobee/dispatchRoutingConfig';
 
 interface PlanConfigUI extends PlanConfigItem {
   icon: React.ReactNode;
@@ -16,6 +36,36 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
   const [p2pFreeBelowUSD, setP2pFreeBelowUSD] = useState<string>('0.00');
   const [p2pDailyLimitUSD, setP2pDailyLimitUSD] = useState<string>('50.00');
   const [savingP2p, setSavingP2p] = useState(false);
+
+  const [urbanDispatchRadiusKm, setUrbanDispatchRadiusKm] = useState<string>(
+    String(DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.urbanDispatchRadiusKm)
+  );
+  const [freightDispatchRadiusKm, setFreightDispatchRadiusKm] = useState<string>(
+    String(DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.freightDispatchRadiusKm)
+  );
+  const [stopExtraFeeUSD, setStopExtraFeeUSD] = useState<string>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.stopExtraFeeUSD.toFixed(2)
+  );
+  const [stopFreeWaitMinutes, setStopFreeWaitMinutes] = useState<string>(
+    String(DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.stopFreeWaitMinutes)
+  );
+  const [detourFreeTolerancePct, setDetourFreeTolerancePct] = useState<string>(
+    String(DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourFreeTolerancePct)
+  );
+  const [detourFreeToleranceMeters, setDetourFreeToleranceMeters] = useState<string>(
+    String(DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourFreeToleranceMeters)
+  );
+  const [detourExtraKmRateUSD, setDetourExtraKmRateUSD] = useState<string>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourExtraKmRateUSD.toFixed(2)
+  );
+  const [stopExtraMinuteUSD, setStopExtraMinuteUSD] = useState<number>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.stopExtraMinuteUSD
+  );
+  const [maxIntermediateStops, setMaxIntermediateStops] = useState<number>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.maxIntermediateStops
+  );
+  const [savingRouting, setSavingRouting] = useState(false);
+  const [routingFeedback, setRoutingFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const getIconAndColor = (id: string) => {
     if (id === 'vip') return { icon: <Star className="w-6 h-6 text-amber-500 fill-amber-500" />, color: 'border-amber-500' };
@@ -52,8 +102,104 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
       })
       .catch(() => {});
 
+    // Cargar configuración en vivo de Despacho por Zona GPS, Paradas y Desvíos
+    fetch('/api/admin/gobee/routing-config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { config?: Partial<GobeeDispatchRoutingConfig> } | null) => {
+        const cfg = data?.config;
+        if (!cfg) return;
+        if (Number.isFinite(Number(cfg.urbanDispatchRadiusKm))) {
+          setUrbanDispatchRadiusKm(String(Number(cfg.urbanDispatchRadiusKm)));
+        }
+        if (Number.isFinite(Number(cfg.freightDispatchRadiusKm))) {
+          setFreightDispatchRadiusKm(String(Number(cfg.freightDispatchRadiusKm)));
+        }
+        if (Number.isFinite(Number(cfg.stopExtraFeeUSD))) {
+          setStopExtraFeeUSD(Number(cfg.stopExtraFeeUSD).toFixed(2));
+        }
+        if (Number.isFinite(Number(cfg.stopFreeWaitMinutes))) {
+          setStopFreeWaitMinutes(String(Number(cfg.stopFreeWaitMinutes)));
+        }
+        if (Number.isFinite(Number(cfg.detourFreeTolerancePct))) {
+          setDetourFreeTolerancePct(String(Number(cfg.detourFreeTolerancePct)));
+        }
+        if (Number.isFinite(Number(cfg.detourFreeToleranceMeters))) {
+          setDetourFreeToleranceMeters(String(Math.round(Number(cfg.detourFreeToleranceMeters))));
+        }
+        if (Number.isFinite(Number(cfg.detourExtraKmRateUSD))) {
+          setDetourExtraKmRateUSD(Number(cfg.detourExtraKmRateUSD).toFixed(2));
+        }
+        if (Number.isFinite(Number(cfg.stopExtraMinuteUSD))) {
+          setStopExtraMinuteUSD(Number(cfg.stopExtraMinuteUSD));
+        }
+        if (Number.isFinite(Number(cfg.maxIntermediateStops))) {
+          setMaxIntermediateStops(Math.round(Number(cfg.maxIntermediateStops)));
+        }
+      })
+      .catch(() => {});
+
     return () => unsub();
   }, []);
+
+  const handleSaveRoutingConfig = async () => {
+    setSavingRouting(true);
+    setRoutingFeedback(null);
+    try {
+      const payload = {
+        urbanDispatchRadiusKm:
+          Number(urbanDispatchRadiusKm) || DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.urbanDispatchRadiusKm,
+        freightDispatchRadiusKm:
+          Number(freightDispatchRadiusKm) || DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.freightDispatchRadiusKm,
+        stopExtraFeeUSD: Number.isFinite(Number(stopExtraFeeUSD))
+          ? Number(stopExtraFeeUSD)
+          : DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.stopExtraFeeUSD,
+        stopFreeWaitMinutes:
+          Number(stopFreeWaitMinutes) || DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.stopFreeWaitMinutes,
+        stopExtraMinuteUSD,
+        maxIntermediateStops,
+        detourFreeTolerancePct: Number.isFinite(Number(detourFreeTolerancePct))
+          ? Number(detourFreeTolerancePct)
+          : DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourFreeTolerancePct,
+        detourFreeToleranceMeters: Number.isFinite(Number(detourFreeToleranceMeters))
+          ? Math.round(Number(detourFreeToleranceMeters))
+          : DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourFreeToleranceMeters,
+        detourExtraKmRateUSD:
+          Number(detourExtraKmRateUSD) || DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG.detourExtraKmRateUSD,
+      };
+
+      const res = await fetch('/api/admin/gobee/routing-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        const saved: GobeeDispatchRoutingConfig = data.config || payload;
+        setUrbanDispatchRadiusKm(String(saved.urbanDispatchRadiusKm));
+        setFreightDispatchRadiusKm(String(saved.freightDispatchRadiusKm));
+        setStopExtraFeeUSD(Number(saved.stopExtraFeeUSD).toFixed(2));
+        setStopFreeWaitMinutes(String(saved.stopFreeWaitMinutes));
+        setDetourFreeTolerancePct(String(saved.detourFreeTolerancePct));
+        setDetourFreeToleranceMeters(String(Math.round(Number(saved.detourFreeToleranceMeters))));
+        setDetourExtraKmRateUSD(Number(saved.detourExtraKmRateUSD).toFixed(2));
+        const msg = `Reglas de zona GPS (${saved.urbanDispatchRadiusKm} km urbano / ${saved.freightDispatchRadiusKm} km carga), paradas y desvíos guardadas.`;
+        setRoutingFeedback({ type: 'success', message: msg });
+        setToastMessage(msg);
+        onToast?.(msg);
+        setTimeout(() => setToastMessage(null), 4000);
+      } else {
+        const errMsg = data?.error || 'No se pudieron guardar las reglas de ruteo y zona GPS.';
+        setRoutingFeedback({ type: 'error', message: errMsg });
+        onToast?.(errMsg);
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Error de red guardando reglas de ruteo.';
+      setRoutingFeedback({ type: 'error', message: errMsg });
+      onToast?.(errMsg);
+    } finally {
+      setSavingRouting(false);
+    }
+  };
 
   const handleSaveP2pConfig = async () => {
     setSavingP2p(true);
@@ -304,7 +450,7 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
       </div>
 
       {/* COMISIÓN CONFIGURABLE DE TRANSFERENCIAS P2P ENTRE PASAJEROS */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
+      <div className="mt-8 bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
@@ -382,6 +528,181 @@ export default function PlanManager({ onToast }: { onToast?: (msg: string) => vo
             />
             <p className="text-[11px] text-gray-500 mt-1">
               Tope diario preventivo contra fraude / UAFE.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* DESPACHO POR ZONA GPS, PARADAS INTERMEDIAS Y DESVÍOS DE RUTA */}
+      <div className="mt-6 bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+              <Navigation className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-gray-900">
+                Despacho por Zona GPS, Paradas Intermedias y Desvíos de Ruta
+              </h3>
+              <p className="text-xs text-gray-500">
+                Controla el geo-fencing estricto por ciudad/radio, tarifas transparentes de paradas en ruta y banda gratuita ante desvíos viales.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={savingRouting}
+            onClick={() => void handleSaveRoutingConfig()}
+            className="min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+          >
+            <Save className="w-4 h-4" />
+            {savingRouting ? 'Guardando...' : 'Guardar Reglas de Ruteo y Zona'}
+          </button>
+        </div>
+
+        {routingFeedback && (
+          <div
+            className={`rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-2.5 border ${
+              routingFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            {routingFeedback.type === 'success' ? (
+              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{routingFeedback.message}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Radio Despacho Urbano (km)
+            </label>
+            <input
+              type="number"
+              min="2"
+              max="100"
+              step="1"
+              value={urbanDispatchRadiusKm}
+              onChange={(e) => setUrbanDispatchRadiusKm(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Viajes &amp; Mandaditos (default: 15 km). Bloquea solicitudes de otras ciudades.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Radio Carga Pesada (km)
+            </label>
+            <input
+              type="number"
+              min="5"
+              max="300"
+              step="1"
+              value={freightDispatchRadiusKm}
+              onChange={(e) => setFreightDispatchRadiusKm(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Fletes &amp; Renta de vehículos/camiones (default: 45 km).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Recargo por Parada (USD)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="10"
+              step="0.05"
+              value={stopExtraFeeUSD}
+              onChange={(e) => setStopExtraFeeUSD(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Tarifa fija por parada intermedia (default: $0.40 USD).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Espera Incluida por Parada (min)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="15"
+              step="1"
+              value={stopFreeWaitMinutes}
+              onChange={(e) => setStopFreeWaitMinutes(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Minutos gratuitos antes de cobrar espera adicional (default: 3 min).
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-gray-100">
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Tolerancia Gratuita Desvío (%)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="50"
+              step="1"
+              value={detourFreeTolerancePct}
+              onChange={(e) => setDetourFreeTolerancePct(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Desvíos menores dentro de este porcentaje son $0.00 (default: 20%).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Tolerancia Gratuita Desvío (m)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="3000"
+              step="50"
+              value={detourFreeToleranceMeters}
+              onChange={(e) => setDetourFreeToleranceMeters(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Banda mínima gratuita en metros para rutas cortas (default: 700 m).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+              Tarifa Excedente Desvío (USD/km)
+            </label>
+            <input
+              type="number"
+              min="0.10"
+              max="3.00"
+              step="0.02"
+              value={detourExtraKmRateUSD}
+              onChange={(e) => setDetourExtraKmRateUSD(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 font-mono tabular-nums font-black text-base text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
+            />
+            <p className="text-[11px] text-gray-500 mt-1">
+              Aplica solo sobre km excedentes en desvíos mayores aprobados (default: $0.48/km).
             </p>
           </div>
         </div>

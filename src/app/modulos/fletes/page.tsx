@@ -111,6 +111,12 @@ import {
   isVehicleAllowedForModalidad,
   type MultimodalVerticalKey,
 } from '@/lib/agents/fletes/saraFletesUXUIDesigner';
+import {
+  DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG,
+  type GobeeDispatchRoutingConfig,
+  type GobeeTripStop,
+  type GobeeDetourProposal,
+} from '@/lib/gobee/dispatchRoutingConfig';
 
 // Carga dinámica del mapa de Leaflet sin SSR para evitar errores de renderizado
 const SaraFletesMap = dynamic(() => import('@/components/fletes/SaraFletesMap'), {
@@ -159,6 +165,23 @@ function getVehiclePlural(type?: string): string {
     case 'CAMABAJA_40T': return 'camas bajas';
     default: return 'vehículos';
   }
+}
+
+function getSuggestionIcon(sug: SugerenciaDireccion): string {
+  const cat = sug.categoria;
+  if (cat === 'comercio') return '🏪';
+  if (cat === 'salud') return '🏥';
+  if (cat === 'educacion') return '🎓';
+  if (cat === 'transporte' || sug.tipo === 'terminal' || sug.tipo === 'puerto') return '🚌';
+  if (cat === 'calle' || cat === 'sector' || sug.tipo === 'via' || sug.tipo === 'interseccion') return '📍';
+  return '🚩';
+}
+
+function formatSuggestionDistance(distanciaKm: number): string {
+  if (distanciaKm < 1) {
+    return `${Math.round(distanciaKm * 1000)} m`;
+  }
+  return `${distanciaKm.toFixed(1)} km`;
 }
 
 export interface DriverOffer {
@@ -277,6 +300,52 @@ export default function SaraFletesEngine() {
   const originInputWrapperRef = useRef<HTMLDivElement>(null);
   const destInputWrapperRef = useRef<HTMLDivElement>(null);
 
+  // Configuración dinámica de despacho, paradas y desvíos (desde /api/admin/gobee/routing-config)
+  const [routingConfig, setRoutingConfig] = useState<GobeeDispatchRoutingConfig>(
+    DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/admin/gobee/routing-config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { config?: GobeeDispatchRoutingConfig } | null) => {
+        if (!cancelled && data?.config) {
+          setRoutingConfig(data.config);
+        }
+      })
+      .catch(() => {
+        // Fallback silencioso a DEFAULT_GOBEE_DISPATCH_ROUTING_CONFIG
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Paradas intermedias ANTES de pedir el viaje
+  const [intermediateStops, setIntermediateStops] = useState<GobeeTripStop[]>([]);
+  const intermediateStopsRef = useRef<GobeeTripStop[]>([]);
+  useEffect(() => {
+    intermediateStopsRef.current = intermediateStops;
+  }, [intermediateStops]);
+  const [isAddingStopOpen, setIsAddingStopOpen] = useState(false);
+  const [stopSearchText, setStopSearchText] = useState('');
+  const [stopSuggestions, setStopSuggestions] = useState<SugerenciaDireccion[]>([]);
+  const [isSearchingStop, setIsSearchingStop] = useState(false);
+  const stopDebounceRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Paradas intermedias EN RUTA y Confirmación Bilateral de Desvío (durante viaje activo)
+  const [activeTripStops, setActiveTripStops] = useState<GobeeTripStop[]>([]);
+  const [activeDetourProposal, setActiveDetourProposal] = useState<GobeeDetourProposal | null>(null);
+  const [isMidTripStopOpen, setIsMidTripStopOpen] = useState(false);
+  const [midTripStopQuery, setMidTripStopQuery] = useState('');
+  const [midTripStopSuggestions, setMidTripStopSuggestions] = useState<SugerenciaDireccion[]>([]);
+  const [isSearchingMidStop, setIsSearchingMidStop] = useState(false);
+  const [isSubmittingMidStop, setIsSubmittingMidStop] = useState(false);
+  const [isRespondingDetour, setIsRespondingDetour] = useState(false);
+  const [tripNoticeBanner, setTripNoticeBanner] = useState<string | null>(null);
+  const midTripStopDebounceRef = useRef<NodeJS.Timeout | null>(null);
+
   // Cerrar menús de sugerencias al hacer clic fuera
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -322,32 +391,29 @@ export default function SaraFletesEngine() {
     if (!text || text.trim().length < 2) return;
     setIsCalculatingRoute(true);
     try {
-      const pOrig = originPointRef.current || {
-        nombre: 'Casa (Onlysoft), Gran Colombia y Atahualpa',
-        lat: -4.328103,
-        lng: -79.561129,
-        ciudad: 'Cariamanga',
-        provincia: 'Loja'
-      };
+      const refLoc = userLocationRef.current;
+      const pOrig: GeocodedPoint | null =
+        originPointRef.current ||
+        (refLoc
+          ? {
+              nombre: 'Mi ubicación GPS',
+              lat: refLoc[0],
+              lng: refLoc[1],
+              ciudad: 'Ecuador',
+            }
+          : null);
       const geo = await SaraFreightRoutingService.geocodificarDireccion(
         text,
-        [pOrig.lat, pOrig.lng]
+        pOrig ? [pOrig.lat, pOrig.lng] : undefined
       );
       if (geo) {
         destinationPointRef.current = geo;
         setDestinationPoint(geo);
         destLockedByMapRef.current = true;
         setShowDestSuggestions(false);
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(pOrig, geo);
-        setRutaCalculada(ruta);
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          weight,
-          vehicleType,
-          material
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
+        if (pOrig) {
+          await recalculateRouteWithStops(pOrig, intermediateStopsRef.current, geo);
+        }
       }
     } catch (err) {
       console.warn('Error geocodificando destino directo:', err);
@@ -363,13 +429,16 @@ export default function SaraFletesEngine() {
 
     if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
     if (val.trim().length >= 2) {
+      if (bottomSheetLevel === 'peek') {
+        setBottomSheetLevel('half');
+      }
       setIsSearchingDest(true);
       destDebounceRef.current = setTimeout(async () => {
         try {
           const pOrig = originPointRef.current;
           const sugs = await SaraFreightRoutingService.buscarSugerenciasDireccion(
-            val, 
-            pOrig ? [pOrig.lat, pOrig.lng] : userLocation || [-4.328103, -79.561129]
+            val,
+            pOrig ? [pOrig.lat, pOrig.lng] : (userLocationRef.current || undefined)
           );
           setDestinationSuggestions(sugs);
           setShowDestSuggestions(sugs.length > 0);
@@ -404,23 +473,7 @@ export default function SaraFletesEngine() {
 
     const pDest = destinationPointRef.current;
     if (pDest) {
-      setIsCalculatingRoute(true);
-      try {
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(newPoint, pDest);
-        setRutaCalculada(ruta);
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          weight,
-          vehicleType,
-          material
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
-      } catch (err) {
-        console.error('Error calculando ruta al seleccionar origen:', err);
-      } finally {
-        setIsCalculatingRoute(false);
-      }
+      await recalculateRouteWithStops(newPoint, intermediateStopsRef.current, pDest);
     }
   };
 
@@ -440,26 +493,20 @@ export default function SaraFletesEngine() {
     destinationPointRef.current = newPoint;
     setDestinationPoint(newPoint);
 
-    const pOrig = originPointRef.current;
+    const refLoc = userLocationRef.current;
+    const pOrig: GeocodedPoint | null =
+      originPointRef.current ||
+      (refLoc
+        ? {
+            nombre: originText || 'Mi ubicación GPS',
+            lat: refLoc[0],
+            lng: refLoc[1],
+            ciudad: 'Ecuador',
+          }
+        : null);
 
     if (pOrig) {
-      setIsCalculatingRoute(true);
-      try {
-        const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(pOrig, newPoint);
-        setRutaCalculada(ruta);
-        const tarifa = SaraFreightPricingService.calcularTarifa(
-          ruta.distanciaKm,
-          weight,
-          vehicleType,
-          material
-        );
-        setTarifaEstimada(tarifa);
-        setProposedPrice(tarifa.tarifaSugeridaUSD);
-      } catch (err) {
-        console.error('Error calculando ruta al seleccionar destino:', err);
-      } finally {
-        setIsCalculatingRoute(false);
-      }
+      await recalculateRouteWithStops(pOrig, intermediateStopsRef.current, newPoint);
     }
   };
 
@@ -729,12 +776,330 @@ export default function SaraFletesEngine() {
     setProposedPrice(null);
     setDestinationSuggestions([]);
     setShowDestSuggestions(false);
+    setIntermediateStops([]);
+    setIsAddingStopOpen(false);
+    setStopSearchText('');
+    setStopSuggestions([]);
+    setIsSearchingStop(false);
+    setActiveTripStops([]);
+    setActiveDetourProposal(null);
+    setIsMidTripStopOpen(false);
+    setMidTripStopQuery('');
+    setMidTripStopSuggestions([]);
+    setIsSearchingMidStop(false);
+    setTripNoticeBanner(null);
     setMapClickMode(null);
     setSearchRadiusMeters(1500);
     setActiveStep(1);
     setBottomSheetLevel('peek');
     resetDraft();
   }, [resetDraft]);
+
+  // Limpieza de timers de búsqueda de paradas al desmontar
+  useEffect(() => {
+    return () => {
+      if (stopDebounceRef.current) clearTimeout(stopDebounceRef.current);
+      if (midTripStopDebounceRef.current) clearTimeout(midTripStopDebounceRef.current);
+    };
+  }, []);
+
+  // Recalcular ruta y tarifa soportando paradas intermedias (multi-parada OSRM + fallback Haversine)
+  const recalculateRouteWithStops = useCallback(
+    async (orig: GeocodedPoint, stops: GobeeTripStop[], dest: GeocodedPoint) => {
+      setIsCalculatingRoute(true);
+      try {
+        const stopsExtraFee = +(stops.length * routingConfig.stopExtraFeeUSD).toFixed(2);
+        if (stops.length > 0) {
+          const multi = await SaraFreightRoutingService.calcularRutaMultiParada(
+            [orig.lat, orig.lng],
+            stops.map((s) => ({ lat: s.lat, lng: s.lng })),
+            [dest.lat, dest.lng]
+          );
+          const nextRuta: RutaVialCalculada = {
+            origen: orig,
+            destino: dest,
+            distanciaKm: multi.distanciaKm,
+            duracionMinutos: multi.duracionMinutos,
+            coordenadasRuta: multi.coordenadasRuta,
+          };
+          setRutaCalculada(nextRuta);
+          setRutaActivaIndex(0);
+          const tarifa = SaraFreightPricingService.calcularTarifa(
+            multi.distanciaKm,
+            weight,
+            vehicleType,
+            material
+          );
+          const tarifaConParadas: ResultadoTarifaFlete = {
+            ...tarifa,
+            tarifaSugeridaUSD: +(tarifa.tarifaSugeridaUSD + stopsExtraFee).toFixed(2),
+          };
+          setTarifaEstimada(tarifaConParadas);
+          setProposedPrice(tarifaConParadas.tarifaSugeridaUSD);
+        } else {
+          const ruta = await SaraFreightRoutingService.calcularRutaMasCorta(orig, dest);
+          setRutaCalculada(ruta);
+          setRutaActivaIndex(0);
+          const tarifa = SaraFreightPricingService.calcularTarifa(
+            ruta.distanciaKm,
+            weight,
+            vehicleType,
+            material
+          );
+          setTarifaEstimada(tarifa);
+          setProposedPrice(tarifa.tarifaSugeridaUSD);
+        }
+      } catch (err) {
+        console.error('Error recalculando ruta con paradas:', err);
+      } finally {
+        setIsCalculatingRoute(false);
+      }
+    },
+    [routingConfig.stopExtraFeeUSD, weight, vehicleType, material]
+  );
+
+  // Búsqueda predictiva para parada intermedia ANTES de pedir el viaje
+  const handleStopInputChange = (val: string) => {
+    setStopSearchText(val);
+    if (stopDebounceRef.current) clearTimeout(stopDebounceRef.current);
+    if (val.trim().length >= 2) {
+      setIsSearchingStop(true);
+      stopDebounceRef.current = setTimeout(async () => {
+        try {
+          const pOrig = originPointRef.current;
+          const refCoords = pOrig
+            ? ([pOrig.lat, pOrig.lng] as [number, number])
+            : (userLocationRef.current || undefined);
+          const sugs = await SaraFreightRoutingService.buscarSugerenciasDireccion(val, refCoords);
+          setStopSuggestions(sugs);
+        } catch (err) {
+          console.warn('Error buscando parada intermedia:', err);
+        } finally {
+          setIsSearchingStop(false);
+        }
+      }, 180);
+    } else {
+      setStopSuggestions([]);
+      setIsSearchingStop(false);
+    }
+  };
+
+  // Agregar parada intermedia pre-viaje y recalcular ruta multi-parada
+  const handleAddIntermediateStop = async (sug: SugerenciaDireccion) => {
+    if (intermediateStopsRef.current.length >= routingConfig.maxIntermediateStops) return;
+    const newStop: GobeeTripStop = {
+      id: `stop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      address: sug.titulo,
+      lat: sug.lat,
+      lng: sug.lng,
+      addedMidTrip: false,
+      status: 'accepted',
+      extraFeeUSD: routingConfig.stopExtraFeeUSD,
+      requestedAt: new Date().toISOString(),
+    };
+    const nextStops = [...intermediateStopsRef.current, newStop].slice(
+      0,
+      routingConfig.maxIntermediateStops
+    );
+    setIntermediateStops(nextStops);
+    intermediateStopsRef.current = nextStops;
+    setStopSearchText('');
+    setStopSuggestions([]);
+    setIsAddingStopOpen(false);
+
+    const refLoc = userLocationRef.current;
+    const pOrig: GeocodedPoint | null =
+      originPointRef.current ||
+      (refLoc
+        ? {
+            nombre: originText || 'Mi ubicación GPS',
+            lat: refLoc[0],
+            lng: refLoc[1],
+            ciudad: 'Ecuador',
+          }
+        : null);
+    const pDest = destinationPointRef.current;
+    if (pOrig && pDest) {
+      await recalculateRouteWithStops(pOrig, nextStops, pDest);
+    }
+  };
+
+  // Quitar parada intermedia pre-viaje y recalcular ruta
+  const handleRemoveIntermediateStop = async (stopId: string) => {
+    const nextStops = intermediateStopsRef.current.filter((s) => s.id !== stopId);
+    setIntermediateStops(nextStops);
+    intermediateStopsRef.current = nextStops;
+
+    const refLoc = userLocationRef.current;
+    const pOrig: GeocodedPoint | null =
+      originPointRef.current ||
+      (refLoc
+        ? {
+            nombre: originText || 'Mi ubicación GPS',
+            lat: refLoc[0],
+            lng: refLoc[1],
+            ciudad: 'Ecuador',
+          }
+        : null);
+    const pDest = destinationPointRef.current;
+    if (pOrig && pDest) {
+      await recalculateRouteWithStops(pOrig, nextStops, pDest);
+    }
+  };
+
+  // Búsqueda predictiva para parada intermedia EN RUTA (viaje activo)
+  const handleMidTripStopQueryChange = (val: string) => {
+    setMidTripStopQuery(val);
+    if (midTripStopDebounceRef.current) clearTimeout(midTripStopDebounceRef.current);
+    if (val.trim().length >= 2) {
+      setIsSearchingMidStop(true);
+      midTripStopDebounceRef.current = setTimeout(async () => {
+        try {
+          const refCoords: [number, number] | undefined = liveServerDriverCoords
+            ? [liveServerDriverCoords.lat, liveServerDriverCoords.lng]
+            : userLocationRef.current ||
+              (originPointRef.current
+                ? [originPointRef.current.lat, originPointRef.current.lng]
+                : undefined);
+          const sugs = await SaraFreightRoutingService.buscarSugerenciasDireccion(val, refCoords);
+          setMidTripStopSuggestions(sugs);
+        } catch (err) {
+          console.warn('Error buscando parada en ruta:', err);
+        } finally {
+          setIsSearchingMidStop(false);
+        }
+      }, 180);
+    } else {
+      setMidTripStopSuggestions([]);
+      setIsSearchingMidStop(false);
+    }
+  };
+
+  // Enviar solicitud de parada intermedia EN RUTA al conductor vía PATCH /api/fletes/dispatch
+  const handleSelectMidTripStop = async (sug: SugerenciaDireccion) => {
+    if (!activeFreight?.accessCode || isSubmittingMidStop) return;
+    setIsSubmittingMidStop(true);
+    try {
+      const currCoords: [number, number] | null = liveServerDriverCoords
+        ? [liveServerDriverCoords.lat, liveServerDriverCoords.lng]
+        : userLocationRef.current ||
+          (originPointRef.current
+            ? [originPointRef.current.lat, originPointRef.current.lng]
+            : null);
+      const destPt = destinationPointRef.current;
+      let extraKm = 0.5;
+      if (currCoords && destPt) {
+        const directKm = SaraFreightRoutingService.calcularDistanciaHaversineKm(
+          currCoords[0],
+          currCoords[1],
+          destPt.lat,
+          destPt.lng
+        );
+        const viaStopKm =
+          SaraFreightRoutingService.calcularDistanciaHaversineKm(
+            currCoords[0],
+            currCoords[1],
+            sug.lat,
+            sug.lng
+          ) +
+          SaraFreightRoutingService.calcularDistanciaHaversineKm(
+            sug.lat,
+            sug.lng,
+            destPt.lat,
+            destPt.lng
+          );
+        extraKm = Math.max(0.2, Number((Math.max(0, viaStopKm - directKm) * 1.25).toFixed(2)));
+      } else if (currCoords) {
+        extraKm = Math.max(
+          0.2,
+          Number(
+            (
+              SaraFreightRoutingService.calcularDistanciaHaversineKm(
+                currCoords[0],
+                currCoords[1],
+                sug.lat,
+                sug.lng
+              ) * 1.25
+            ).toFixed(2)
+          )
+        );
+      }
+
+      const res = await fetch('/api/fletes/dispatch', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codigoAcceso: activeFreight.accessCode,
+          action: 'add_stop',
+          stop: {
+            address: sug.titulo,
+            lat: sug.lat,
+            lng: sug.lng,
+          },
+          extraKm,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        if (Array.isArray(json.paradas)) {
+          setActiveTripStops(json.paradas as GobeeTripStop[]);
+        }
+        setMidTripStopQuery('');
+        setMidTripStopSuggestions([]);
+        setIsMidTripStopOpen(false);
+        setTripNoticeBanner(
+          `Parada "${sug.titulo}" enviada al conductor para aprobación en 1 toque.`
+        );
+      } else {
+        setTripNoticeBanner(
+          json?.error || 'No se pudo enviar la parada intermedia. Intenta nuevamente.'
+        );
+      }
+    } catch {
+      setTripNoticeBanner('Error de conexión al enviar la parada intermedia.');
+    } finally {
+      setIsSubmittingMidStop(false);
+    }
+  };
+
+  // Responder propuesta bilateral de desvío vial (accepted | rejected)
+  const handleRespondDetour = async (decision: 'accepted' | 'rejected') => {
+    if (!activeFreight?.accessCode || isRespondingDetour) return;
+    setIsRespondingDetour(true);
+    try {
+      const res = await fetch('/api/fletes/dispatch', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codigoAcceso: activeFreight.accessCode,
+          action: 'respond_detour',
+          decision,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        if (json.detourProposal) {
+          setActiveDetourProposal(json.detourProposal as GobeeDetourProposal);
+        }
+        const updatedFare = Number(json.tarifaAcordada ?? json.tarifa_acordada);
+        if (decision === 'accepted' && Number.isFinite(updatedFare) && updatedFare > 0) {
+          setActiveFreight((prev) => (prev ? { ...prev, referencePrice: updatedFare } : null));
+          setAssignedDriver((prev) => (prev ? { ...prev, offeredPrice: updatedFare } : null));
+          setTripNoticeBanner(
+            `Ajuste por desvío aprobado · Nueva tarifa acordada: $${updatedFare.toFixed(2)} USD.`
+          );
+        } else {
+          setTripNoticeBanner('Se mantuvo la tarifa original acordada para tu viaje.');
+        }
+      } else {
+        setTripNoticeBanner(json?.error || 'No se pudo registrar tu respuesta al desvío.');
+      }
+    } catch {
+      setTripNoticeBanner('Error de conexión al responder el desvío.');
+    } finally {
+      setIsRespondingDetour(false);
+    }
+  };
 
   // Estados Avanzados 2026: Guía de Remisión SRI, Calculadora de Estiba y Control MTOP
   const [guiaRemisionClave, setGuiaRemisionClave] = useState<string>('');
@@ -1251,9 +1616,26 @@ export default function SaraFletesEngine() {
           setLiveServerDriverCoords({ lat: tel.lat, lng: tel.lng });
         }
 
+        if (Array.isArray(data?.paradas)) {
+          setActiveTripStops(data.paradas as GobeeTripStop[]);
+        }
+        if (data && 'detourProposal' in data) {
+          setActiveDetourProposal((data.detourProposal as GobeeDetourProposal | null) || null);
+        }
+
         if (!req) return;
         const dbStatus = String(req.status || '').toLowerCase();
         const acceptedPrice = Number(req.tarifa_acordada || req.tarifa || activeFreight.referencePrice);
+
+        if (
+          Number.isFinite(acceptedPrice) &&
+          acceptedPrice > 0 &&
+          Math.abs(acceptedPrice - activeFreight.referencePrice) > 0.005 &&
+          (dbStatus === 'aceptada' || dbStatus === 'en_curso')
+        ) {
+          setActiveFreight((prev) => (prev ? { ...prev, referencePrice: acceptedPrice } : null));
+          setAssignedDriver((prev) => (prev ? { ...prev, offeredPrice: acceptedPrice } : null));
+        }
 
         const buildDriverFromReq = (): DriverOffer => ({
           id: req.conductor_id || `DRV-${req.codigo_acceso}`,
@@ -1925,9 +2307,12 @@ export default function SaraFletesEngine() {
         clienteNombre: realPassengerName,
         coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
+        paradas: intermediateStops,
+        ciudad: originPoint?.ciudad || destinationPoint?.ciudad || undefined,
       }),
     }).catch((err) => console.warn('Error despachando flete en servidor:', err));
 
+    setActiveTripStops(intermediateStops);
     setActiveFreight({
       id: asignadoId,
       origin: orig,
@@ -2227,6 +2612,11 @@ export default function SaraFletesEngine() {
             onOriginDragEnd={handleOriginDragEnd}
             onDestinationDragEnd={handleDestinationDragEnd}
             onMapClick={handleMapClick}
+            paradasCoords={
+              activeFreight
+                ? activeTripStops.filter((s) => s.status !== 'rejected')
+                : intermediateStops
+            }
             precisionPinMode={precisionPinMode}
             onConfirmPrecisionPin={(lat, lng) => handleOriginDragEnd(lat, lng)}
             onCancelPrecisionPin={() => setPrecisionPinMode(false)}
@@ -2242,7 +2632,7 @@ export default function SaraFletesEngine() {
             <span className="text-sm">📍</span>
             <span>
               {mapClickMode === 'origen'
-                ? 'Haz clic exactamente en tu puerta en el mapa (ej. Onlysoft)'
+                ? 'Haz clic exactamente en tu punto de recogida en el mapa'
                 : 'Haz clic en el mapa para ubicar tu destino'}
             </span>
             <button
@@ -2395,99 +2785,336 @@ export default function SaraFletesEngine() {
                             }
                             setActiveFreight(null);
                             setDriverOffers([]);
+                            setActiveTripStops([]);
+                            setActiveDetourProposal(null);
+                            setIsMidTripStopOpen(false);
+                            setMidTripStopQuery('');
+                            setMidTripStopSuggestions([]);
+                            setTripNoticeBanner(null);
                             setSearchRadiusMeters(1500);
                           }}
                         />
                       )}
 
                       {(activeFreight.status === 'accepted' || activeFreight.status === 'in_transit') && (
-                        <SaraActiveTripCard
-                          activeFreight={activeFreight}
-                          assignedDriver={assignedDriver}
-                          currentCoords={userLocation || (originPoint ? [originPoint.lat, originPoint.lng] : null)}
-                          liveTracking={{
-                            etaMinutes: clientDriverTracking.etaMinutes,
-                            distanceMeters: clientDriverTracking.distanceMeters,
-                            speedKmh: clientDriverTracking.driverPosition?.speedKmh ?? null,
-                            hasArrivedPickup: clientDriverTracking.hasArrivedPickup,
-                            voiceEnabled: clientDriverTracking.voiceEnabled,
-                            lastAnnouncement: clientDriverTracking.lastAnnouncement,
-                            onToggleVoice: clientDriverTracking.toggleVoice,
-                            onReplayVoice: clientDriverTracking.replayVoiceEta,
-                          }}
-                          onOpenDriverProfile={() => {
-                            if (assignedDriver) {
-                              setSelectedDriverForSecurity({
-                                id: assignedDriver.id,
-                                driverName: assignedDriver.driverName,
-                                plate: assignedDriver.plate,
-                                vehicleName: assignedDriver.vehicleName,
-                                rating: assignedDriver.rating,
-                                phone: assignedDriver.phone,
-                                licenseType: 'Tipo E',
-                                yearsExperience: 8,
-                                tripsCount: assignedDriver.tripsCount || 142,
-                                antCertified: true,
-                                mtopRegistry: 'MTOP-REG-2026-LOJA-89',
-                                matriculaYear: 2026,
-                                avatarUrl: assignedDriver.avatarUrl || null,
-                                insuranceActive: true,
-                                photoInitial: assignedDriver.driverName.charAt(0)
+                        <div className="space-y-2.5">
+                          <SaraActiveTripCard
+                            activeFreight={activeFreight}
+                            assignedDriver={assignedDriver}
+                            currentCoords={userLocation || (originPoint ? [originPoint.lat, originPoint.lng] : null)}
+                            liveTracking={{
+                              etaMinutes: clientDriverTracking.etaMinutes,
+                              distanceMeters: clientDriverTracking.distanceMeters,
+                              speedKmh: clientDriverTracking.driverPosition?.speedKmh ?? null,
+                              hasArrivedPickup: clientDriverTracking.hasArrivedPickup,
+                              voiceEnabled: clientDriverTracking.voiceEnabled,
+                              lastAnnouncement: clientDriverTracking.lastAnnouncement,
+                              onToggleVoice: clientDriverTracking.toggleVoice,
+                              onReplayVoice: clientDriverTracking.replayVoiceEta,
+                            }}
+                            onOpenDriverProfile={() => {
+                              if (assignedDriver) {
+                                setSelectedDriverForSecurity({
+                                  id: assignedDriver.id,
+                                  driverName: assignedDriver.driverName,
+                                  plate: assignedDriver.plate,
+                                  vehicleName: assignedDriver.vehicleName,
+                                  rating: assignedDriver.rating,
+                                  phone: assignedDriver.phone,
+                                  licenseType: 'Tipo E',
+                                  yearsExperience: 8,
+                                  tripsCount: assignedDriver.tripsCount || 142,
+                                  antCertified: true,
+                                  mtopRegistry: 'MTOP-REG-2026-LOJA-89',
+                                  matriculaYear: 2026,
+                                  avatarUrl: assignedDriver.avatarUrl || null,
+                                  insuranceActive: true,
+                                  photoInitial: assignedDriver.driverName.charAt(0)
+                                });
+                              }
+                            }}
+                            onShareWhatsApp={() => {
+                              const trackingToken = activeFreight.id || `TRK-${Date.now().toString().slice(-6)}`;
+                              const origC: [number, number] = originPoint ? [originPoint.lat, originPoint.lng] : [-4.328103, -79.561129];
+                              const destC: [number, number] = destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.331405, -79.553528];
+                              const distKm = rutaCalculada?.distanciaKm || activeFreight.distanciaKm || 1.2;
+                              const durMin = rutaCalculada?.duracionMinutos || activeFreight.duracionMinutos || Math.max(2, Math.round(distKm * 2.5));
+                              const drvName = assignedDriver?.driverName || 'Conductor SARA';
+                              const drvPlate = assignedDriver?.plate || '';
+                              const drvVeh = assignedDriver?.vehicleName || 'Vehículo Asignado SARA';
+
+                              SaraFletesRealtimeService.savePublicTrackingSnapshot(trackingToken, {
+                                driverName: drvName,
+                                plate: drvPlate,
+                                vehicleName: drvVeh,
+                                origin: activeFreight.origin,
+                                destination: activeFreight.destination,
+                                originCoords: origC,
+                                destinationCoords: destC,
+                                coordenadasRuta: rutaCalculada?.coordenadasRuta,
+                                material: activeFreight.material,
+                                distanceKm: distKm,
+                                duracionMinutos: durMin
+                              } as any);
+
+                              const qs = new URLSearchParams({
+                                o: `${origC[0].toFixed(6)},${origC[1].toFixed(6)}`,
+                                d: `${destC[0].toFixed(6)},${destC[1].toFixed(6)}`,
+                                on: activeFreight.origin,
+                                dn: activeFreight.destination,
+                                dr: drvName,
+                                pl: drvPlate,
+                                v: drvVeh,
+                                m: activeFreight.material,
+                                km: String(distKm),
+                                min: String(durMin),
+                                ...(activeFreight.accessCode ? { pin: activeFreight.accessCode } : {})
                               });
-                            }
-                          }}
-                          onShareWhatsApp={() => {
-                            const trackingToken = activeFreight.id || `TRK-${Date.now().toString().slice(-6)}`;
-                            const origC: [number, number] = originPoint ? [originPoint.lat, originPoint.lng] : [-4.328103, -79.561129];
-                            const destC: [number, number] = destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.331405, -79.553528];
-                            const distKm = rutaCalculada?.distanciaKm || activeFreight.distanciaKm || 1.2;
-                            const durMin = rutaCalculada?.duracionMinutos || activeFreight.duracionMinutos || Math.max(2, Math.round(distKm * 2.5));
-                            const drvName = assignedDriver?.driverName || 'Conductor SARA';
-                            const drvPlate = assignedDriver?.plate || '';
-                            const drvVeh = assignedDriver?.vehicleName || 'Vehículo Asignado SARA';
+                              const shareUrl = `${window.location.origin}/fletes/rastreo/${trackingToken}?${qs.toString()}`;
+                              const text = encodeURIComponent(
+                                `🚚 *GoBee (Grupo Sara): Rastreo de Viaje en Vivo*\n\n` +
+                                `• Chofer: ${drvName} (${drvPlate})\n` +
+                                `• Vehículo: ${drvVeh}\n` +
+                                `• Ruta: ${activeFreight.origin} ➔ ${activeFreight.destination} (${distKm} km · ~${durMin} min)\n` +
+                                `• PIN de Recepción: ${activeFreight.accessCode}\n\n` +
+                                `📍 Sigue el vehículo en tiempo real aquí:\n${shareUrl}`
+                              );
+                              window.open(`https://api.whatsapp.com/send?text=${text}`, "_blank");
+                            }}
+                            onFinishOrCancel={() => {
+                              resetViajeCliente();
+                            }}
+                          />
 
-                            SaraFletesRealtimeService.savePublicTrackingSnapshot(trackingToken, {
-                              driverName: drvName,
-                              plate: drvPlate,
-                              vehicleName: drvVeh,
-                              origin: activeFreight.origin,
-                              destination: activeFreight.destination,
-                              originCoords: origC,
-                              destinationCoords: destC,
-                              coordenadasRuta: rutaCalculada?.coordenadasRuta,
-                              material: activeFreight.material,
-                              distanceKm: distKm,
-                              duracionMinutos: durMin
-                            } as any);
+                          {/* BANNER DE AVISO EN RUTA (PARADAS / DESVÍOS) */}
+                          {tripNoticeBanner && (
+                            <div className="rounded-xl bg-sky-950/70 border border-sky-500/40 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-sky-200">
+                              <span className="font-semibold leading-snug">{tripNoticeBanner}</span>
+                              <button
+                                type="button"
+                                onClick={() => setTripNoticeBanner(null)}
+                                className="shrink-0 text-sky-300 hover:text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
+                                aria-label="Cerrar aviso"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          )}
 
-                            const qs = new URLSearchParams({
-                              o: `${origC[0].toFixed(6)},${origC[1].toFixed(6)}`,
-                              d: `${destC[0].toFixed(6)},${destC[1].toFixed(6)}`,
-                              on: activeFreight.origin,
-                              dn: activeFreight.destination,
-                              dr: drvName,
-                              pl: drvPlate,
-                              v: drvVeh,
-                              m: activeFreight.material,
-                              km: String(distKm),
-                              min: String(durMin),
-                              ...(activeFreight.accessCode ? { pin: activeFreight.accessCode } : {})
-                            });
-                            const shareUrl = `${window.location.origin}/fletes/rastreo/${trackingToken}?${qs.toString()}`;
-                            const text = encodeURIComponent(
-                              `🚚 *GoBee (Grupo Sara): Rastreo de Viaje en Vivo*\n\n` +
-                              `• Chofer: ${drvName} (${drvPlate})\n` +
-                              `• Vehículo: ${drvVeh}\n` +
-                              `• Ruta: ${activeFreight.origin} ➔ ${activeFreight.destination} (${distKm} km · ~${durMin} min)\n` +
-                              `• PIN de Recepción: ${activeFreight.accessCode}\n\n` +
-                              `📍 Sigue el vehículo en tiempo real aquí:\n${shareUrl}`
-                            );
-                            window.open(`https://api.whatsapp.com/send?text=${text}`, "_blank");
-                          }}
-                          onFinishOrCancel={() => {
-                            resetViajeCliente();
-                          }}
-                        />
+                          {/* A) TARJETA BILATERAL DE DESVÍO VIAL POR ACCIDENTE / VÍA CERRADA */}
+                          {activeDetourProposal && activeDetourProposal.status === 'pending' && (
+                            <div className="rounded-2xl bg-gradient-to-br from-amber-950/90 via-rose-950/80 to-slate-950 border-2 border-amber-400/80 p-3.5 space-y-2.5 shadow-xl">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-black text-amber-300 uppercase tracking-wide">
+                                      Desvío vial reportado por tu conductor
+                                    </p>
+                                    <p className="text-xs font-bold text-white mt-0.5">
+                                      {activeDetourProposal.reasonLabel}
+                                    </p>
+                                    {activeDetourProposal.notes && (
+                                      <p className="text-[11px] text-amber-100/80 mt-0.5">
+                                        {activeDetourProposal.notes}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 bg-slate-950/75 rounded-xl p-2.5 border border-amber-500/30 text-[11px]">
+                                <div>
+                                  <span className="text-slate-400 block text-[10px]">Km extra totales</span>
+                                  <span className="font-mono tabular-nums font-black text-amber-300">
+                                    +{activeDetourProposal.extraKm} km
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-400 block text-[10px]">Facturables (tras tolerancia)</span>
+                                  <span className="font-mono tabular-nums font-black text-white">
+                                    {activeDetourProposal.billableExtraKm} km
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-400 block text-[10px]">Recargo sugerido</span>
+                                  <span className="font-mono tabular-nums font-black text-rose-300">
+                                    +${activeDetourProposal.extraFeeUSD.toFixed(2)} USD
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-400 block text-[10px]">Nuevo total</span>
+                                  <span className="font-mono tabular-nums font-black text-emerald-300">
+                                    ${activeDetourProposal.proposedTotalUSD.toFixed(2)} USD
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isRespondingDetour}
+                                  onClick={() => handleRespondDetour('accepted')}
+                                  className="min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-black text-xs transition-colors cursor-pointer font-mono tabular-nums"
+                                >
+                                  {isRespondingDetour
+                                    ? 'Enviando...'
+                                    : `Aceptar ajuste (+$${activeDetourProposal.extraFeeUSD.toFixed(2)})`}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRespondingDetour}
+                                  onClick={() => handleRespondDetour('rejected')}
+                                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-slate-200 border border-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                                >
+                                  Mantener tarifa original
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {activeDetourProposal && activeDetourProposal.withinFreeTolerance && (
+                            <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300">
+                              ℹ️ Desvío menor reportado ({activeDetourProposal.reasonLabel}, +{activeDetourProposal.extraKm} km) · Sin recargo ($0.00)
+                            </div>
+                          )}
+
+                          {activeDetourProposal &&
+                            activeDetourProposal.status === 'accepted' &&
+                            !activeDetourProposal.withinFreeTolerance && (
+                              <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 font-mono tabular-nums">
+                                ✓ Ajuste por desvío aceptado · Nueva tarifa: ${activeDetourProposal.proposedTotalUSD.toFixed(2)}
+                              </div>
+                            )}
+
+                          {activeDetourProposal && activeDetourProposal.status === 'rejected' && (
+                            <div className="rounded-xl bg-slate-900/80 border border-slate-700 px-3 py-2 text-[11px] font-semibold text-slate-300 font-mono tabular-nums">
+                              Tarifa original mantenida (${activeDetourProposal.originalFareUSD.toFixed(2)})
+                            </div>
+                          )}
+
+                          {/* B) PARADAS EN RUTA + BOTÓN + AGREGAR PARADA EN RUTA */}
+                          <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5 space-y-2">
+                            {activeTripStops.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                  Paradas intermedias del viaje
+                                </p>
+                                {activeTripStops.map((stop, idx) => (
+                                  <div
+                                    key={stop.id || `active-stop-${idx}`}
+                                    className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="shrink-0 text-[10px] font-black bg-sky-500/20 text-sky-300 border border-sky-500/40 px-1.5 py-0.5 rounded-full">
+                                        P{idx + 1}
+                                      </span>
+                                      <span className="text-slate-100 font-semibold truncate">
+                                        {stop.address}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full font-mono tabular-nums ${
+                                        stop.status === 'pending'
+                                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                          : stop.status === 'rejected'
+                                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                      }`}
+                                    >
+                                      {stop.status === 'pending'
+                                        ? 'Pendiente aprobación'
+                                        : stop.status === 'rejected'
+                                        ? 'Rechazada'
+                                        : (stop.extraFeeUSD ?? 0) > 0
+                                        ? `Aprobada +$${Number(stop.extraFeeUSD).toFixed(2)}`
+                                        : 'Aprobada'}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {activeTripStops.filter((s) => s.status !== 'rejected').length <
+                              routingConfig.maxIntermediateStops && (
+                              <div className="space-y-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setIsMidTripStopOpen((prev) => !prev)}
+                                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <span>{isMidTripStopOpen ? 'Cerrar buscador de parada' : '+ Agregar parada en ruta'}</span>
+                                </button>
+
+                                {isMidTripStopOpen && (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-sky-500/50">
+                                      <span className="text-sky-400 text-xs">📍</span>
+                                      <input
+                                        type="text"
+                                        value={midTripStopQuery}
+                                        onChange={(e) => handleMidTripStopQueryChange(e.target.value)}
+                                        placeholder="Buscar farmacia, tienda o calle en ruta..."
+                                        disabled={isSubmittingMidStop}
+                                        className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none font-semibold"
+                                      />
+                                      {midTripStopQuery && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setMidTripStopQuery('');
+                                            setMidTripStopSuggestions([]);
+                                          }}
+                                          className="text-slate-400 hover:text-white text-xs px-1 cursor-pointer"
+                                        >
+                                          ✕
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {isSearchingMidStop && (
+                                      <div className="px-2 py-1 text-[11px] text-slate-400 flex items-center gap-1.5">
+                                        <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
+                                        <span>Buscando comercios y calles cercanas...</span>
+                                      </div>
+                                    )}
+
+                                    {midTripStopSuggestions.length > 0 && (
+                                      <div className="bg-slate-950 border border-slate-700/80 rounded-xl p-1 max-h-52 overflow-y-auto space-y-0.5">
+                                        {midTripStopSuggestions.map((sug) => (
+                                          <button
+                                            key={sug.id}
+                                            type="button"
+                                            disabled={isSubmittingMidStop}
+                                            onClick={() => handleSelectMidTripStop(sug)}
+                                            className="w-full p-2 rounded-lg text-left hover:bg-slate-900 disabled:opacity-50 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                                          >
+                                            <div className="flex items-start gap-2 min-w-0">
+                                              <span className="mt-0.5 text-xs shrink-0">
+                                                {getSuggestionIcon(sug)}
+                                              </span>
+                                              <div className="min-w-0">
+                                                <p className="font-bold text-white truncate">{sug.titulo}</p>
+                                                <p className="text-[10px] text-slate-400 truncate">
+                                                  {sug.subtitulo}
+                                                </p>
+                                              </div>
+                                            </div>
+                                            {typeof sug.distanciaKm === 'number' && (
+                                              <span className="shrink-0 text-[10px] font-mono tabular-nums font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 rounded-md">
+                                                {formatSuggestionDistance(sug.distanciaKm)}
+                                              </span>
+                                            )}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -2518,6 +3145,11 @@ export default function SaraFletesEngine() {
                               type="text"
                               enterKeyHint="search"
                               value={destinationText}
+                              onFocus={() => {
+                                if (bottomSheetLevel === 'peek') {
+                                  setBottomSheetLevel('half');
+                                }
+                              }}
                               onChange={(e) => handleDestinationInputChange(e.target.value)}
                               onKeyDown={async (e) => {
                                 if (e.key === 'Enter') {
@@ -2540,6 +3172,8 @@ export default function SaraFletesEngine() {
                                   setDestinationText('');
                                   setDestinationPoint(null);
                                   setRutaCalculada(null);
+                                  setIntermediateStops([]);
+                                  setIsAddingStopOpen(false);
                                 }}
                                 className="text-slate-500 hover:text-white text-xs px-1 py-0.5 rounded transition-colors cursor-pointer"
                                 title="Borrar destino"
@@ -2556,6 +3190,12 @@ export default function SaraFletesEngine() {
                               {isCalculatingRoute ? '...' : 'Ir'}
                             </button>
                           </form>
+                          {isSearchingDest && (
+                            <div className="mt-1.5 px-2 py-1 text-[11px] text-slate-400 flex items-center gap-1.5">
+                              <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+                              <span>Buscando comercios y calles cercanas...</span>
+                            </div>
+                          )}
                           {/* Menú de sugerencias predictivas de Destino (en flujo normal para nunca recortarse) */}
                           {showDestSuggestions && destinationSuggestions.length > 0 && (
                             <div className="mt-2 bg-slate-950 border border-slate-700/80 rounded-xl shadow-xl p-1 max-h-72 overflow-y-auto">
@@ -2564,13 +3204,22 @@ export default function SaraFletesEngine() {
                                   key={sug.id}
                                   type="button"
                                   onClick={() => handleSelectDestinationSuggestion(sug)}
-                                  className="w-full p-2 rounded-lg text-left hover:bg-slate-900 flex items-start gap-2 text-xs transition-colors"
+                                  className="w-full p-2 rounded-lg text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
                                 >
-                                  <span className="text-amber-400 mt-0.5 text-xs">🚩</span>
-                                  <div className="truncate">
-                                    <p className="font-bold text-white truncate">{sug.titulo}</p>
-                                    <p className="text-[10px] text-slate-400 truncate">{sug.subtitulo}</p>
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span className="mt-0.5 text-xs shrink-0">
+                                      {getSuggestionIcon(sug)}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-white truncate">{sug.titulo}</p>
+                                      <p className="text-[10px] text-slate-400 truncate">{sug.subtitulo}</p>
+                                    </div>
                                   </div>
+                                  {typeof sug.distanciaKm === 'number' && (
+                                    <span className="shrink-0 text-[10px] font-mono tabular-nums font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded-md">
+                                      {formatSuggestionDistance(sug.distanciaKm)}
+                                    </span>
+                                  )}
                                 </button>
                               ))}
                             </div>
@@ -2587,6 +3236,10 @@ export default function SaraFletesEngine() {
                               setDestinationPoint(null);
                               destinationPointRef.current = null;
                               setRutaCalculada(null);
+                              setIntermediateStops([]);
+                              setIsAddingStopOpen(false);
+                              setStopSearchText('');
+                              setStopSuggestions([]);
                               setBottomSheetLevel('peek');
                             }}
                             className="shrink-0 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
@@ -2599,22 +3252,135 @@ export default function SaraFletesEngine() {
                               🚩 {destinationText || destinationPoint.nombre}
                             </p>
                             <p className="text-[10px] text-slate-400 truncate">
-                              Desde: {originText || 'Casa (Onlysoft)'}
+                              Desde: {originText || 'Mi ubicación GPS'}
                             </p>
                           </div>
-                          <span className="shrink-0 text-[10px] font-mono font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-lg">
+                          <span className="shrink-0 text-[10px] font-mono tabular-nums font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-lg">
                             {isCalculatingRoute
                               ? '...'
                               : `${(rutaCalculada?.distanciaKm || 1.2).toFixed(1)} km · ${rutaCalculada?.duracionMinutos || 3}m`}
                           </span>
                         </div>
 
+                        {/* PARADAS INTERMEDIAS ANTES DE PEDIR EL VIAJE (+ Parada) */}
+                        <div className="bg-slate-950/80 px-2.5 py-2 rounded-xl border border-slate-800/90 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {intermediateStops.map((stop, idx) => (
+                              <span
+                                key={stop.id}
+                                className="inline-flex items-center gap-1.5 max-w-full bg-sky-500/15 border border-sky-500/40 text-sky-200 text-[11px] font-bold px-2 py-1 rounded-lg"
+                              >
+                                <span className="truncate max-w-[190px]">
+                                  P{idx + 1} · {stop.address}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveIntermediateStop(stop.id)}
+                                  className="shrink-0 text-sky-300 hover:text-white px-0.5 cursor-pointer"
+                                  title="Quitar parada"
+                                  aria-label={`Quitar parada ${idx + 1}`}
+                                >
+                                  ✕
+                                </button>
+                              </span>
+                            ))}
+
+                            {intermediateStops.length < routingConfig.maxIntermediateStops && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsAddingStopOpen((prev) => !prev);
+                                  if (bottomSheetLevel === 'peek') setBottomSheetLevel('half');
+                                }}
+                                className="inline-flex items-center gap-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-500/60 text-sky-300 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-mono tabular-nums"
+                              >
+                                <span>
+                                  {isAddingStopOpen
+                                    ? 'Cancelar parada'
+                                    : `+ Parada (+$${routingConfig.stopExtraFeeUSD.toFixed(2)})`}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {intermediateStops.length > 0 && (
+                            <p className="text-[10px] font-semibold text-amber-300 font-mono tabular-nums">
+                              Incluye {intermediateStops.length} parada(s): +$
+                              {(intermediateStops.length * routingConfig.stopExtraFeeUSD).toFixed(2)} USD
+                            </p>
+                          )}
+
+                          {isAddingStopOpen && (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-2 bg-slate-900 px-2.5 py-2 rounded-xl border border-sky-500/50">
+                                <span className="text-sky-400 text-xs">📍</span>
+                                <input
+                                  type="text"
+                                  value={stopSearchText}
+                                  onChange={(e) => handleStopInputChange(e.target.value)}
+                                  placeholder="Buscar comercio, farmacia o calle de parada..."
+                                  className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none font-semibold"
+                                />
+                                {stopSearchText && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setStopSearchText('');
+                                      setStopSuggestions([]);
+                                    }}
+                                    className="text-slate-400 hover:text-white text-xs px-1 cursor-pointer"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+
+                              {isSearchingStop && (
+                                <div className="px-2 py-1 text-[11px] text-slate-400 flex items-center gap-1.5">
+                                  <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
+                                  <span>Buscando comercios y calles cercanas...</span>
+                                </div>
+                              )}
+
+                              {stopSuggestions.length > 0 && (
+                                <div className="bg-slate-950 border border-slate-700/80 rounded-xl p-1 max-h-52 overflow-y-auto space-y-0.5">
+                                  {stopSuggestions.map((sug) => (
+                                    <button
+                                      key={sug.id}
+                                      type="button"
+                                      onClick={() => handleAddIntermediateStop(sug)}
+                                      className="w-full p-2 rounded-lg text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                                    >
+                                      <div className="flex items-start gap-2 min-w-0">
+                                        <span className="mt-0.5 text-xs shrink-0">
+                                          {getSuggestionIcon(sug)}
+                                        </span>
+                                        <div className="min-w-0">
+                                          <p className="font-bold text-white truncate">{sug.titulo}</p>
+                                          <p className="text-[10px] text-slate-400 truncate">
+                                            {sug.subtitulo}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      {typeof sug.distanciaKm === 'number' && (
+                                        <span className="shrink-0 text-[10px] font-mono tabular-nums font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 rounded-md">
+                                          {formatSuggestionDistance(sug.distanciaKm)}
+                                        </span>
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
                         <SaraViajesMandaditosQuickOrder
                         modalidad={serviceType}
                         distanciaKm={rutaCalculada?.distanciaKm || 3.2}
                         duracionEstimadaMin={rutaCalculada?.duracionMinutos || 9}
-                        origenNombre={originText || 'Mi Ubicación Actual'}
-                        destinoNombre={destinationText || 'Destino en Cariamanga'}
+                        origenNombre={originText || 'Mi ubicación GPS'}
+                        destinoNombre={destinationText || 'Destino seleccionado'}
                         isRequesting={false}
                         onRequestConfirm={async (params) => {
                           const selectedVehCategory: CategoriaVehiculo =
@@ -2622,15 +3388,20 @@ export default function SaraFletesEngine() {
                               ? (params.vehiculoId as CategoriaVehiculo)
                               : vehicleType;
 
+                          const stopsExtraFee = +(
+                            intermediateStops.length * routingConfig.stopExtraFeeUSD
+                          ).toFixed(2);
+                          const finalTarifaUSD = +(params.tarifaUSD + stopsExtraFee).toFixed(2);
+
                           // Interceptar si el pasajero entró al mapa sin autenticarse
                           const verifiedUser = await ensureAuthenticatedPassenger({
                             serviceType,
-                            originText: originText || 'Mi Ubicación GPS',
-                            destinationText: destinationText || 'Destino Seleccionado',
+                            originText: originText || 'Mi ubicación GPS',
+                            destinationText: destinationText || 'Destino seleccionado',
                             originPoint,
                             destinationPoint,
                             vehicleType: selectedVehCategory,
-                            proposedPrice: params.tarifaUSD,
+                            proposedPrice: finalTarifaUSD,
                           });
                           if (!verifiedUser) return;
 
@@ -2640,23 +3411,24 @@ export default function SaraFletesEngine() {
                           // Iniciar solicitud inmediata para viajes o mandaditos
                           const simulatedReq: FreightRequest = {
                             id: `SARA-${serviceType.toUpperCase()}-${Date.now().toString().slice(-5)}`,
-                            origin: originText || 'Mi Ubicación GPS',
-                            destination: destinationText || 'Destino Seleccionado',
+                            origin: originText || 'Mi ubicación GPS',
+                            destination: destinationText || 'Destino seleccionado',
                             material:
                               serviceType === 'viajes'
                                 ? `Viaje de ${params.pasajerosCount || 1} pasajero(s)`
                                 : `Mandadito: ${params.paqueteTipo || 'Paquete Express'}`,
                             weight: 0.1,
                             vehicleType: selectedVehCategory,
-                            referencePrice: params.tarifaUSD,
+                            referencePrice: finalTarifaUSD,
                             status: 'searching',
                             accessCode: Math.floor(1000 + Math.random() * 9000).toString(),
                             distanciaKm: rutaCalculada?.distanciaKm || 3.2,
                             duracionMinutos: rutaCalculada?.duracionMinutos || 9,
                             clienteNombre: realPassengerName,
                           };
+                          setActiveTripStops(intermediateStops);
                           setActiveFreight(simulatedReq);
-                          setProposedPrice(params.tarifaUSD);
+                          setProposedPrice(finalTarifaUSD);
 
                           // 1. Publicar solicitud REAL en servidor (/api/fletes/dispatch -> Supabase fletes_solicitudes, fila única sin duplicados)
                           fetch('/api/fletes/dispatch', {
@@ -2665,7 +3437,7 @@ export default function SaraFletesEngine() {
                             body: JSON.stringify({
                               origen: simulatedReq.origin,
                               destino: simulatedReq.destination,
-                              tarifa: params.tarifaUSD,
+                              tarifa: finalTarifaUSD,
                               distanciaKm: simulatedReq.distanciaKm || 3.2,
                               duracionMinutos: simulatedReq.duracionMinutos || 9,
                               tipoVehiculo: params.vehiculoId || 'AUTO_SEDAN',
@@ -2674,6 +3446,8 @@ export default function SaraFletesEngine() {
                               clienteNombre: realPassengerName,
                               coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
                               coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
+                              paradas: intermediateStops,
+                              ciudad: originPoint?.ciudad || destinationPoint?.ciudad || undefined,
                             }),
                           }).catch((err) => console.warn('Error despachando solicitud en servidor:', err));
 
@@ -2688,7 +3462,7 @@ export default function SaraFletesEngine() {
                             material: simulatedReq.material,
                             pesoTon: 0.1,
                             tipoVehiculo: selectedVehCategory,
-                            tarifaOfertadaUSD: params.tarifaUSD,
+                            tarifaOfertadaUSD: finalTarifaUSD,
                             distanciaKm: simulatedReq.distanciaKm || 3.2,
                             duracionMinutos: simulatedReq.duracionMinutos || 9,
                             coordsOrigen: pOrigCoords,
