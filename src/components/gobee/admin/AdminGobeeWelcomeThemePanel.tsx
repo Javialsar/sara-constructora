@@ -16,7 +16,7 @@ import {
   DEFAULT_GOBEE_WELCOME_THEME_CONFIG,
   type GobeeSeasonalThemeItem,
   type GobeeWelcomeThemeConfig,
-} from '@/app/api/gobee/welcome-theme/route';
+} from '@/lib/gobee/welcomeThemeConfig';
 
 async function compressImageToDataUrl(file: File, maxWidth = 1000, quality = 0.78): Promise<string> {
   return new Promise((resolve, reject) => {

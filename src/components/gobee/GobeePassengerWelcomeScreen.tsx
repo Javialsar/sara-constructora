@@ -7,7 +7,7 @@ import {
   DEFAULT_GOBEE_WELCOME_THEME_CONFIG,
   type GobeeSeasonalThemeItem,
   type GobeeWelcomeThemeConfig,
-} from '@/app/api/gobee/welcome-theme/route';
+} from '@/lib/gobee/welcomeThemeConfig';
 
 const HONEYCOMB_LIGHT_BG =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='42' viewBox='0 0 48 42'%3E%3Cpath d='M12 0L24 7v14l-12 7L0 21V7zM36 0l12 7v14l-12 7-12-7V7zM24 21l12 7v14l-12 7-12-7V28z' fill='none' stroke='%23F59E0B' stroke-opacity='0.22' stroke-width='1.4'/%3E%3C/svg%3E\")";
