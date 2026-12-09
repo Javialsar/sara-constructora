@@ -195,75 +195,40 @@ export function GobeePassengerWelcomeScreen({
     <div className="min-h-[100dvh] w-full bg-gradient-to-b from-[#FFFDF7] via-[#FFFDF7] to-[#FFF6D6] text-[#111827] flex flex-col items-center justify-center sm:py-6">
       <div className="w-full max-w-[430px] min-h-[100dvh] sm:min-h-0 sm:rounded-[36px] sm:shadow-2xl sm:border sm:border-amber-200/80 bg-[#FFFDF7] flex flex-col justify-between overflow-hidden relative">
         {/* ================================================================ */}
-        {/* 1. HERO SUPERIOR: CIELO ANDINO + LOGO GOBEE + ABEJA + CIUDAD     */}
+        {/* 1. CABECERA FIJA OFICIAL GOBEE (LLAVE + ABEJA) + FOTO TEMPORADA  */}
         {/* ================================================================ */}
-        <div className="relative w-full pt-4 pb-0 overflow-hidden bg-gradient-to-b from-[#E0F2FE] via-[#F0F9FF] to-[#FFFDF7]">
-          {/* Panal decorativo superior izquierdo */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 120 90"
-            className="absolute -top-3 -left-3 w-28 h-20 text-[#FDBE3B] opacity-90 pointer-events-none"
-          >
-            <polygon points="22,2 40,12 40,32 22,42 4,32 4,12" fill="currentColor" stroke="#FFFDF7" strokeWidth="2.5" />
-            <polygon points="60,2 78,12 78,32 60,42 42,32 42,12" fill="#F59E0B" opacity="0.85" stroke="#FFFDF7" strokeWidth="2.5" />
-            <polygon points="41,34 59,44 59,64 41,74 23,64 23,44" fill="#FCD34D" opacity="0.75" stroke="#FFFDF7" strokeWidth="2.5" />
-          </svg>
-
-          {/* Saludo discreto superior derecho */}
-          <div className="relative z-10 flex justify-end px-4">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/85 backdrop-blur-xs border border-amber-200/80 text-[10px] font-black uppercase tracking-wider text-[#92400E] shadow-xs">
-              {greetingBadge}
-            </span>
-          </div>
-
-          {/* Abeja + Marca GOBEE + Eslogan */}
-          <div className="relative z-10 flex flex-col items-center text-center px-5 pt-1 pb-2">
-            {/* Abejita amigable con estela punteada */}
-            <div className="flex items-center justify-center gap-1 mb-0.5">
-              <svg viewBox="0 0 140 38" className="w-36 h-9 overflow-visible" aria-hidden="true">
-                <path
-                  d="M12 30 Q 48 6, 86 18"
-                  fill="none"
-                  stroke="#111827"
-                  strokeWidth="2.2"
-                  strokeDasharray="5 4"
-                  strokeLinecap="round"
-                />
-                <g transform="translate(88, 2)">
-                  <ellipse cx="14" cy="10" rx="7" ry="10" fill="#FFFFFF" stroke="#111827" strokeWidth="1.8" transform="rotate(-22 14 10)" />
-                  <ellipse cx="22" cy="9" rx="6" ry="9" fill="#FFFFFF" stroke="#111827" strokeWidth="1.8" transform="rotate(14 22 9)" />
-                  <ellipse cx="20" cy="21" rx="13" ry="10" fill="#FDBE3B" stroke="#111827" strokeWidth="2" />
-                  <path d="M15 12 C 13 18, 13 24, 15 30" stroke="#111827" strokeWidth="2.6" fill="none" />
-                  <path d="M21 11 C 19 18, 19 24, 21 31" stroke="#111827" strokeWidth="2.6" fill="none" />
-                  <circle cx="28" cy="19" r="1.6" fill="#111827" />
-                  <path d="M26 24 Q 29 26, 31 23" stroke="#111827" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-                </g>
-              </svg>
-            </div>
-
-            {/* Wordmark GOBEE con medio hexágono dorado */}
-            <div className="inline-flex items-center gap-1">
-              <span className="inline-flex items-center font-display text-[42px] sm:text-[46px] font-black tracking-tight leading-none">
-                <span className="inline-block w-3.5 h-10 border-l-[4px] border-t-[4px] border-b-[4px] border-[#FDBE3B] rounded-l-lg mr-1.5" />
-                <span className="text-[#111827]">GO</span>
-                <span className="text-[#FDBE3B]">BEE</span>
+        <div className="relative w-full overflow-hidden bg-gradient-to-b from-[#6CC6FF] via-[#BEE5FF] to-[#FFFDF7]">
+          {/* Bloque Superior FIJO: Identidad Oficial GoBee (sin recortes ni duplicados) */}
+          <div className="relative w-full">
+            <img
+              src="/gobee/welcome/gobee-key-header.jpg"
+              alt="GoBee · Tu viaje seguro y placentero"
+              className="w-full h-auto block object-contain"
+            />
+            {/* Saludo discreto según hora del sistema */}
+            <div className="absolute top-2.5 right-3 z-10">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs border border-amber-300/80 text-[9.5px] font-black uppercase tracking-wider text-[#92400E] shadow-xs">
+                {greetingBadge}
               </span>
             </div>
-
-            <p className="text-sm font-extrabold italic text-[#1E293B] mt-1">
-              {activeTheme.tagline || 'Tu viaje seguro y placentero'}
-            </p>
-            <div className="w-36 h-1 rounded-full bg-gradient-to-r from-transparent via-[#FDBE3B] to-transparent mt-1" />
           </div>
 
-          {/* Fondo Dinámico por Temporada (configurable desde /admin/fletes -> Portada & Temporadas) */}
-          <div className="relative w-full h-36 sm:h-40 mt-1 overflow-hidden">
+          {/* Bloque Intermedio DINÁMICO: Fotografía de Temporada (desde /admin/fletes -> Portada & Temporadas) */}
+          <div className="relative w-full h-36 sm:h-40 -mt-1 overflow-hidden">
             <img
               src={activeTheme.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
-              alt={activeTheme.name || 'Portada GoBee'}
+              alt={activeTheme.name || 'Temporada GoBee'}
               className="w-full h-full object-cover object-center"
             />
-            <div className="absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-[#F0F9FF] to-transparent" />
+            <div className="absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[#EFF8FF] via-[#EFF8FF]/60 to-transparent" />
+            {activeTheme.tagline &&
+              activeTheme.tagline.trim().toLowerCase() !== 'tu viaje seguro y placentero' && (
+                <div className="absolute top-2 inset-x-0 flex justify-center px-3 z-10">
+                  <span className="px-3 py-0.5 rounded-full bg-[#111827]/80 backdrop-blur-xs text-[#FDBE3B] text-[10px] font-black tracking-wide shadow">
+                    {activeTheme.tagline}
+                  </span>
+                </div>
+              )}
             <svg
               viewBox="0 0 430 34"
               preserveAspectRatio="none"

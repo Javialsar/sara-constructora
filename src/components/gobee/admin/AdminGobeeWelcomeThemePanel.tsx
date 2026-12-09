@@ -271,12 +271,13 @@ export function AdminGobeeWelcomeThemePanel({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold uppercase text-zinc-500 mb-1">
-                        Eslogan bajo el logo GoBee
+                        Cinta de Temporada (opcional sobre la foto)
                       </label>
                       <input
                         type="text"
                         value={theme.tagline}
                         onChange={(e) => handleUpdateTheme(theme.id, { tagline: e.target.value })}
+                        placeholder="Ej. ¡Felices Fiestas de Cariamanga!"
                         className="w-full min-h-[42px] px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-medium"
                       />
                     </div>
@@ -417,20 +418,21 @@ export function AdminGobeeWelcomeThemePanel({
             Vista Previa Móvil en Vivo
           </p>
           <div className="rounded-[32px] border-4 border-zinc-900 bg-[#FFFDF7] overflow-hidden shadow-xl max-w-[320px] mx-auto">
-            <div className="bg-gradient-to-b from-[#E0F2FE] to-[#FFFDF7] pt-4 text-center">
-              <div className="font-display text-2xl font-black">
-                <span className="text-[#111827]">GO</span>
-                <span className="text-[#FDBE3B]">BEE</span>
-              </div>
-              <p className="text-[11px] font-extrabold italic text-slate-700 px-3">
-                {activePreviewTheme?.tagline || 'Tu viaje seguro y placentero'}
-              </p>
-              <div className="relative h-28 mt-2 overflow-hidden">
+            <div className="bg-gradient-to-b from-[#6CC6FF] to-[#FFFDF7]">
+              {/* Cabecera Fija Oficial Llave GoBee */}
+              <img
+                src="/gobee/welcome/gobee-key-header.jpg"
+                alt="Cabecera oficial GoBee"
+                className="w-full h-auto block object-contain"
+              />
+              {/* Fotografía Dinámica de Temporada debajo */}
+              <div className="relative h-24 -mt-1 overflow-hidden">
                 <img
                   src={activePreviewTheme?.heroImageUrl || '/gobee/welcome/hero-andes.jpg'}
-                  alt="Preview portada"
+                  alt="Preview temporada"
                   className="w-full h-full object-cover"
                 />
+                <div className="absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-[#EFF8FF] to-transparent" />
                 <svg
                   viewBox="0 0 430 34"
                   preserveAspectRatio="none"
