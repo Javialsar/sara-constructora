@@ -336,6 +336,11 @@ export default function SaraFletesEngine() {
 
   // Paradas intermedias EN RUTA y Confirmación Bilateral de Desvío (durante viaje activo)
   const [activeTripStops, setActiveTripStops] = useState<GobeeTripStop[]>([]);
+  const activeTripStopsRef = useRef<GobeeTripStop[]>([]);
+  useEffect(() => {
+    activeTripStopsRef.current = activeTripStops;
+  }, [activeTripStops]);
+  const pendingDispatchPostRef = useRef<boolean>(false);
   const [activeDetourProposal, setActiveDetourProposal] = useState<GobeeDetourProposal | null>(null);
   const [isMidTripStopOpen, setIsMidTripStopOpen] = useState(false);
   const [midTripStopQuery, setMidTripStopQuery] = useState('');
@@ -1591,6 +1596,10 @@ export default function SaraFletesEngine() {
           coordsOrigen: pOrigCoords,
           coordsDestino: pDestCoords,
           coordenadasRuta: rutaCalculada?.coordenadasRuta,
+          paradas:
+            activeTripStopsRef.current.length > 0
+              ? activeTripStopsRef.current
+              : intermediateStopsRef.current,
           codigoAcceso: activeFreight.accessCode || '',
           clienteNombre: activeFreight.clienteNombre || authUser?.name || clienteNombre || 'Pasajero GoBee',
           status: 'searching',
@@ -1631,7 +1640,13 @@ export default function SaraFletesEngine() {
         }
 
         if (Array.isArray(data?.paradas)) {
-          setActiveTripStops(data.paradas as GobeeTripStop[]);
+          const incomingStops = data.paradas as GobeeTripStop[];
+          // Nunca borrar paradas locales mientras el POST inicial sigue en vuelo o aún no aparece el registro
+          if (incomingStops.length > 0) {
+            setActiveTripStops(incomingStops);
+          } else if (req && !pendingDispatchPostRef.current && String(req.status || '').toLowerCase() !== 'pendiente') {
+            setActiveTripStops(incomingStops);
+          }
         }
         if (data && 'detourProposal' in data) {
           setActiveDetourProposal((data.detourProposal as GobeeDetourProposal | null) || null);
@@ -1720,9 +1735,40 @@ export default function SaraFletesEngine() {
 
     pollOrderStatus();
     const timer = setInterval(pollOrderStatus, 1500);
+
+    // Canal directo postgres_changes para reflejar aceptación, llegada o inicio de viaje en <300ms
+    let realtimeDbChannel: ReturnType<ReturnType<typeof createClient>['channel']> | null = null;
+    try {
+      const sb = createClient();
+      realtimeDbChannel = sb
+        .channel(`gobee_passenger_trip_${activeFreight.accessCode}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'fletes_solicitudes',
+            filter: `codigo_acceso=eq.${activeFreight.accessCode}`,
+          },
+          () => {
+            if (!cancelled) {
+              pollOrderStatus();
+            }
+          }
+        )
+        .subscribe();
+    } catch {
+      // Sondeo de 1.5s activo como respaldo
+    }
+
     return () => {
       cancelled = true;
       clearInterval(timer);
+      if (realtimeDbChannel) {
+        try {
+          createClient().removeChannel(realtimeDbChannel);
+        } catch {}
+      }
     };
   }, [activeFreight?.accessCode, activeFreight?.status, activeFreight?.referencePrice, activeFreight?.id, resetViajeCliente]);
 
@@ -2346,6 +2392,11 @@ export default function SaraFletesEngine() {
     const asignadoId = 'FLT-' + Math.floor(1000 + Math.random() * 9000);
     const code = generateAccessCode();
 
+    const requestStopsSnapshot: GobeeTripStop[] = [...intermediateStopsRef.current];
+    activeTripStopsRef.current = requestStopsSnapshot;
+    pendingDispatchPostRef.current = true;
+    setActiveTripStops(requestStopsSnapshot);
+
     fetch('/api/fletes/dispatch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2361,12 +2412,15 @@ export default function SaraFletesEngine() {
         clienteNombre: realPassengerName,
         coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
-        paradas: intermediateStops,
+        paradas: requestStopsSnapshot,
         ciudad: originPoint?.ciudad || destinationPoint?.ciudad || undefined,
       }),
-    }).catch((err) => console.warn('Error despachando flete en servidor:', err));
+    })
+      .catch((err) => console.warn('Error despachando flete en servidor:', err))
+      .finally(() => {
+        pendingDispatchPostRef.current = false;
+      });
 
-    setActiveTripStops(intermediateStops);
     setActiveFreight({
       id: asignadoId,
       origin: orig,
@@ -2398,6 +2452,7 @@ export default function SaraFletesEngine() {
         coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : [-4.3285, -79.5560],
         coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.3210, -79.5620],
         coordenadasRuta: rutaCalculada?.coordenadasRuta,
+        paradas: requestStopsSnapshot,
         codigoAcceso: code,
         clienteNombre: realPassengerName,
         status: 'searching',
@@ -2669,7 +2724,9 @@ export default function SaraFletesEngine() {
             onMapClick={handleMapClick}
             paradasCoords={
               activeFreight
-                ? activeTripStops.filter((s) => s.status !== 'rejected')
+                ? (activeTripStops.length > 0 ? activeTripStops : intermediateStops).filter(
+                    (s) => s.status !== 'rejected'
+                  )
                 : intermediateStops
             }
             precisionPinMode={precisionPinMode}
@@ -2858,6 +2915,7 @@ export default function SaraFletesEngine() {
                           <SaraActiveTripCard
                             activeFreight={activeFreight}
                             assignedDriver={assignedDriver}
+                            paradas={activeTripStops.length > 0 ? activeTripStops : intermediateStops}
                             currentCoords={userLocation || (originPoint ? [originPoint.lat, originPoint.lng] : null)}
                             liveTracking={{
                               etaMinutes: clientDriverTracking.etaMinutes,
@@ -3533,7 +3591,10 @@ export default function SaraFletesEngine() {
                             duracionMinutos: rutaCalculada?.duracionMinutos || 9,
                             clienteNombre: realPassengerName,
                           };
-                          setActiveTripStops(intermediateStops);
+                          const requestStopsSnapshot: GobeeTripStop[] = [...intermediateStopsRef.current];
+                          activeTripStopsRef.current = requestStopsSnapshot;
+                          pendingDispatchPostRef.current = true;
+                          setActiveTripStops(requestStopsSnapshot);
                           setActiveFreight(simulatedReq);
                           setProposedPrice(finalTarifaUSD);
 
@@ -3553,10 +3614,14 @@ export default function SaraFletesEngine() {
                               clienteNombre: realPassengerName,
                               coordsOrigen: originPoint ? [originPoint.lat, originPoint.lng] : userLocation,
                               coordsDestino: destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : null,
-                              paradas: intermediateStops,
+                              paradas: requestStopsSnapshot,
                               ciudad: originPoint?.ciudad || destinationPoint?.ciudad || undefined,
                             }),
-                          }).catch((err) => console.warn('Error despachando solicitud en servidor:', err));
+                          })
+                            .catch((err) => console.warn('Error despachando solicitud en servidor:', err))
+                            .finally(() => {
+                              pendingDispatchPostRef.current = false;
+                            });
 
                           const pOrigCoords: [number, number] = originPoint ? [originPoint.lat, originPoint.lng] : (userLocation || [-4.328103, -79.561129]);
                           const pDestCoords: [number, number] = destinationPoint ? [destinationPoint.lat, destinationPoint.lng] : [-4.331405, -79.553528];
@@ -3575,6 +3640,7 @@ export default function SaraFletesEngine() {
                             coordsOrigen: pOrigCoords,
                             coordsDestino: pDestCoords,
                             coordenadasRuta: rutaCalculada?.coordenadasRuta,
+                            paradas: requestStopsSnapshot,
                             codigoAcceso: simulatedReq.accessCode || '0000',
                             clienteNombre: realPassengerName,
                             status: 'searching',

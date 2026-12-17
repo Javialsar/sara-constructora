@@ -939,10 +939,36 @@ export default function MiPerfilFletes() {
     };
 
     pollLiveRequests();
-    const timer = setInterval(pollLiveRequests, 2500);
+    const timer = setInterval(pollLiveRequests, 1500);
+
+    // Suscripción en tiempo real directo a PostgreSQL (notifica al conductor en <300ms al pedir un viaje)
+    let dbChannel: ReturnType<ReturnType<typeof createClient>['channel']> | null = null;
+    try {
+      const sb = createClient();
+      dbChannel = sb
+        .channel(`gobee_driver_radar_db_${currentUser.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'fletes_solicitudes' },
+          () => {
+            if (!cancelled) {
+              pollLiveRequests();
+            }
+          }
+        )
+        .subscribe();
+    } catch {
+      // Polling de 1.5s activo como respaldo
+    }
+
     return () => {
       cancelled = true;
       clearInterval(timer);
+      if (dbChannel) {
+        try {
+          createClient().removeChannel(dbChannel);
+        } catch {}
+      }
     };
   }, [currentUser?.id, tripAccepted]);
 
@@ -1001,10 +1027,12 @@ export default function MiPerfilFletes() {
           return;
         }
 
-        // Evaluar retardo de despacho según la jerarquía del plan activo (VIP: 0s, Estándar: 4s, Básico: 8s)
+        // Notificación inmediata en tiempo real para todos los conductores activos de la zona
         const currentPlan = planRef.current;
         const targetConfig = currentPlan === 'VIP' ? planVIPConfig : currentPlan === 'Estandar' ? planEstandarConfig : planBasicoConfig;
-        const delaySeconds = targetConfig?.dispatchDelaySeconds ?? (currentPlan === 'VIP' ? 0 : currentPlan === 'Estandar' ? 4 : 8);
+        const rtParadas: GobeeTripStop[] = Array.isArray(evt.payload.paradas)
+          ? (evt.payload.paradas as GobeeTripStop[])
+          : [];
 
         const deliverTripRequest = () => {
           if (tripAcceptedRef.current) return;
@@ -1016,7 +1044,10 @@ export default function MiPerfilFletes() {
 
           let isNewForDriver = false;
           setIncomingRequest((prev: any) => {
-            if (prev && prev.fleteId === evt.payload.id) {
+            if (prev && (prev.fleteId === evt.payload.id || (evt.payload.codigoAcceso && prev.codigoAcceso === evt.payload.codigoAcceso))) {
+              if (rtParadas.length > 0 && (!Array.isArray(prev.paradas) || prev.paradas.length === 0)) {
+                return { ...prev, paradas: rtParadas };
+              }
               return prev;
             }
             isNewForDriver = true;
@@ -1032,9 +1063,13 @@ export default function MiPerfilFletes() {
               coordsOrigen: evt.payload.coordsOrigen,
               coordsDestino: evt.payload.coordsDestino,
               coordenadasRuta: evt.payload.coordenadasRuta,
+              paradas: rtParadas,
               codigoAcceso: evt.payload.codigoAcceso
             };
           });
+          if (rtParadas.length > 0) {
+            setActiveTripStops(rtParadas);
+          }
           if (isNewForDriver) {
             setTripAccepted(false);
             setTripState('idle');
@@ -1043,17 +1078,14 @@ export default function MiPerfilFletes() {
               evt.payload.destino,
               true,
               Number(evt.payload.tarifaOfertadaUSD || 0),
-              evt.payload.material
+              evt.payload.material,
+              rtParadas.length
             );
             showToast(`¡Nuevo pedido en radar [${targetConfig?.priority || 'ALTA'}]: ${evt.payload.origen} → ${evt.payload.destino}!`);
           }
         };
 
-        if (delaySeconds > 0) {
-          setTimeout(deliverTripRequest, delaySeconds * 1000);
-        } else {
-          deliverTripRequest();
-        }
+        deliverTripRequest();
       } else if (evt.type === 'CANCELAR_SOLICITUD_FLETE') {
         stopRadarVoice();
         setIncomingRequest((prev: any) => {
@@ -1080,10 +1112,15 @@ export default function MiPerfilFletes() {
     setTripAccepted(true);
         setTripState('heading_to_pickup');
         setAccessCode(evt.payload.codigoAcceso);
-        setInputPin(evt.payload.codigoAcceso);
+        setInputPin(''); // El conductor debe pedir el PIN de 4 dígitos al pasajero
+        const evtParadas = Array.isArray((evt.payload as any).paradas) ? ((evt.payload as any).paradas as GobeeTripStop[]) : null;
+        if (evtParadas && evtParadas.length > 0) {
+          setActiveTripStops(evtParadas);
+        }
         setIncomingRequest((prev: any) => ({
           ...prev,
           fleteId: evt.payload.fleteId,
+          paradas: evtParadas && evtParadas.length > 0 ? evtParadas : prev?.paradas || [],
           assignedDriverName: evt.payload.driverName,
           assignedPlate: evt.payload.plate,
           cliente: evt.payload.clienteNombre || prev?.cliente || 'Ing. Marco Vivanco (Constructora SARA)',
@@ -1304,11 +1341,16 @@ export default function MiPerfilFletes() {
     if (effectiveStops.length > 0) {
       SaraFreightRoutingService.calcularRutaMultiParada(
         [Number(orig[0]), Number(orig[1])],
-        effectiveStops.map((s) => ({ lat: s.lat, lng: s.lng })),
+        effectiveStops.map((s) => ({ lat: s.lat, lng: s.lng, address: s.address })),
         [Number(dest[0]), Number(dest[1])]
       )
         .then((multi) => {
           if (cancelled || !multi) return;
+          if (Array.isArray(multi.pasosNavegacion) && multi.pasosNavegacion.length > 0) {
+            setNavSteps(multi.pasosNavegacion);
+            setActiveNavStepIndex(0);
+            setRemainingMetersToTurn(multi.pasosNavegacion[0].distanciaMetros || 0);
+          }
           if (multi.coordenadasRuta && multi.coordenadasRuta.length > 0) {
             setIncomingRequest((prev: any) =>
               prev
@@ -1466,8 +1508,24 @@ export default function MiPerfilFletes() {
         saraVoiceNavigation.speak('Recalculando ruta', { force: true });
         showToast('🔄 Desvío detectado (>40m). Recalculando ruta vial en tiempo real...');
 
+        const activeStopsForReroute = (
+          activeTripStops.length > 0
+            ? activeTripStops
+            : Array.isArray(incomingRequest?.paradas)
+            ? (incomingRequest.paradas as GobeeTripStop[])
+            : []
+        ).filter((s) => s.status !== 'rejected' && Number.isFinite(s.lat) && Number.isFinite(s.lng));
+        const wpQuery =
+          activeStopsForReroute.length > 0
+            ? `&waypoints=${encodeURIComponent(
+                activeStopsForReroute.map((s) => `${s.lat.toFixed(6)},${s.lng.toFixed(6)}`).join(';')
+              )}&stopLabels=${encodeURIComponent(
+                activeStopsForReroute.map((s, idx) => s.address || `Parada P${idx + 1}`).join('||')
+              )}`
+            : '';
+
         fetch(
-          `/api/fletes/route?originLat=${driverLocation[0]}&originLng=${driverLocation[1]}&destLat=${coordsDest[0]}&destLng=${coordsDest[1]}&bearing=${Math.round(driverHeading)}&alternatives=false`
+          `/api/fletes/route?originLat=${driverLocation[0]}&originLng=${driverLocation[1]}&destLat=${coordsDest[0]}&destLng=${coordsDest[1]}&bearing=${Math.round(driverHeading)}&alternatives=false${wpQuery}`
         )
           .then((r) => (r.ok ? r.json() : null))
           .then((j) => {
@@ -1533,7 +1591,7 @@ export default function MiPerfilFletes() {
     setTripAccepted(true);
     setTripState('heading_to_pickup');
     setAccessCode(code);
-    setInputPin(code); // precargado para facilitar testing
+    setInputPin(''); // El conductor debe solicitar el PIN de 4 dígitos al pasajero en el punto de recogida
     if (Array.isArray(incomingRequest.paradas)) {
       setActiveTripStops(incomingRequest.paradas as GobeeTripStop[]);
     }
@@ -1774,19 +1832,23 @@ export default function MiPerfilFletes() {
         valorRef: 3.50
       };
 
-      const targetCode = String(accessCode || activeReq.codigoAcceso || '1714').trim();
+      const targetCode = String(accessCode || activeReq.codigoAcceso || '').trim();
       const rawInput = inputPin.trim();
-      const codeToValidate = rawInput || targetCode;
+      const numInput = rawInput.replace(/[^0-9]/g, '').slice(-4);
+      const numTarget = targetCode.replace(/[^0-9]/g, '').slice(-4);
 
-      // Normalización numérica (permite comparar "1714" con "SARA-1714" o similar sin fallar)
-      const numInput = rawInput.replace(/[^0-9]/g, '');
-      const numTarget = targetCode.replace(/[^0-9]/g, '');
-
-      if (rawInput && numInput && numTarget && numInput !== numTarget && rawInput !== targetCode) {
-        showToast(`⚠️ Código PIN (${rawInput}) no coincide. Se esperaba el PIN (${targetCode}).`);
+      if (!rawInput || numInput.length < 4) {
+        showToast('🔒 Pide al pasajero su código PIN de 4 dígitos para confirmar que abordó e iniciar el viaje.');
         setIsStartingTrip(false);
         return;
       }
+
+      if (numTarget && numInput !== numTarget && rawInput !== targetCode) {
+        showToast(`⚠️ Código PIN (${rawInput}) incorrecto. Verifica los 4 dígitos con el pasajero.`);
+        setIsStartingTrip(false);
+        return;
+      }
+      const codeToValidate = numInput;
 
       const valorFlete = Number(activeReq.valorRef || activeReq.tarifaOfertadaUSD || activeReq.precioAcordado || 3.50);
       const targetConfig = plan === 'VIP' ? planVIPConfig : plan === 'Estandar' ? planEstandarConfig : planBasicoConfig;
@@ -1815,25 +1877,33 @@ export default function MiPerfilFletes() {
         console.warn('[FLETES START WARN] Débito backend fallback local:', debitErr);
       }
 
-      // Actualizar estado local y persistir avance de flete
-      setBalance(nuevoSaldo);
-      setTripState('in_transit');
-      setTripProgressPercent(5);
-
-      // Persistir estado EN CURSO en Supabase para sincronización en tiempo real con el cliente
-      fetch('/api/fletes/dispatch', {
+      // Persistir estado EN CURSO en Supabase con validación estricta del PIN en servidor
+      const startRes = await fetch('/api/fletes/dispatch', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: activeReq.fleteId || activeReq.id,
           codigoAcceso: targetCode,
+          pin: numInput,
           status: 'en_curso',
           conductorNombre: driverName,
           conductorPlaca: myPlate,
           driverLat: driverLocation?.[0],
           driverLng: driverLocation?.[1],
         }),
-      }).catch((err) => console.warn('Error sincronizando inicio de viaje en servidor:', err));
+      }).catch(() => null);
+
+      if (startRes && !startRes.ok) {
+        const startErr = await startRes.json().catch(() => null);
+        showToast(`⚠️ ${startErr?.error || 'PIN de pasajero inválido para iniciar el viaje.'}`);
+        setIsStartingTrip(false);
+        return;
+      }
+
+      // Actualizar estado local y persistir avance de flete
+      setBalance(nuevoSaldo);
+      setTripState('in_transit');
+      setTripProgressPercent(5);
 
       // Emisión de evento en vivo a todo el ecosistema (cliente y radar)
       SaraFletesRealtimeService.emit({
@@ -2702,6 +2772,13 @@ export default function MiPerfilFletes() {
                   <SaraGoogleMapsNavPanel
                     originName={incomingRequest?.origen || 'Punto de Carga'}
                     destinationName={incomingRequest?.destino || 'Punto de Entrega'}
+                    paradas={(
+                      activeTripStops.length > 0
+                        ? activeTripStops
+                        : Array.isArray(incomingRequest?.paradas)
+                        ? (incomingRequest.paradas as GobeeTripStop[])
+                        : []
+                    ).filter((s) => s.status !== 'rejected')}
                     steps={navSteps}
                     activeStepIndex={activeNavStepIndex}
                     remainingMetersToNextTurn={remainingMetersToTurn}
@@ -2970,27 +3047,41 @@ export default function MiPerfilFletes() {
                           </div>
                         </div>
 
-                        {/* PIN + Botón Iniciar en una sola fila compacta (siempre visible en móvil) */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                        {/* Verificación de PIN del pasajero + Botón Ya Llegué + Iniciar Viaje */}
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!incomingRequest?.codigoAcceso) return;
+                              fetch('/api/fletes/dispatch', {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  id: incomingRequest.fleteId,
+                                  codigoAcceso: incomingRequest.codigoAcceso,
+                                  action: 'driver_arrived',
+                                }),
+                              }).catch(() => {});
+                              showToast('🔔 Aviso enviado: el pasajero ya ve la alerta para darte su PIN.');
+                            }}
+                            className="min-h-[44px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-black text-[11px] whitespace-nowrap cursor-pointer"
+                          >
+                            🔔 Ya llegué
+                          </button>
+
+                          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-amber-500/40">
                             <div className="leading-tight">
-                              <span className="text-[9px] font-black uppercase text-slate-400 block">PIN</span>
-                              <button
-                                type="button"
-                                onClick={() => setInputPin(accessCode || '')}
-                                className="text-[10px] text-amber-400 font-mono font-bold hover:underline cursor-pointer"
-                              >
-                                {accessCode || '----'}
-                              </button>
+                              <span className="text-[9px] font-black uppercase text-amber-400 block">PIN Pasajero</span>
+                              <span className="text-[10px] text-slate-400 font-semibold">4 dígitos</span>
                             </div>
                             <input
                               type="text"
                               inputMode="numeric"
                               maxLength={4}
                               value={inputPin}
-                              onChange={(e) => setInputPin(e.target.value)}
-                              placeholder={accessCode || 'PIN'}
-                              className="w-16 text-center font-mono font-black text-base py-1 bg-slate-900 border border-amber-500/50 text-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              onChange={(e) => setInputPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                              placeholder="••••"
+                              className="w-16 text-center font-mono font-black text-base py-1 bg-slate-900 border border-amber-500/60 text-amber-300 placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 tracking-widest"
                             />
                           </div>
 

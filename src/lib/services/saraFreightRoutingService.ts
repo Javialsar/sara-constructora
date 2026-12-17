@@ -43,6 +43,7 @@ export interface RutaMultiParadaCalculada {
   distanciaKm: number;
   duracionMinutos: number;
   coordenadasRuta: [number, number][];
+  pasosNavegacion?: PasoNavegacionVial[];
   fuente: 'osrm' | 'haversine';
 }
 
@@ -2550,12 +2551,53 @@ export class SaraFreightRoutingService {
    */
   static async calcularRutaMultiParada(
     origen: [number, number],
-    paradas: Array<{ lat: number; lng: number }>,
+    paradas: Array<{ lat: number; lng: number; address?: string }>,
     destino: [number, number]
   ): Promise<RutaMultiParadaCalculada> {
     const validStops = (paradas || []).filter(
       (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
     );
+
+    const buildFallbackMultiStopSteps = (): PasoNavegacionVial[] => {
+      const steps: PasoNavegacionVial[] = [
+        {
+          indice: 0,
+          instruccion: 'Inicia el recorrido desde el punto de recogida',
+          calle: 'Punto de recogida',
+          distanciaMetros: Math.round(
+            this.calcularDistanciaHaversineKm(origen[0], origen[1], (validStops[0]?.lat ?? destino[0]), (validStops[0]?.lng ?? destino[1])) * 1000
+          ),
+          duracionSegundos: 60,
+          maniobra: 'depart',
+          coords: origen,
+        },
+      ];
+      validStops.forEach((st, idx) => {
+        const nextPt: [number, number] =
+          idx + 1 < validStops.length ? [validStops[idx + 1].lat, validStops[idx + 1].lng] : destino;
+        steps.push({
+          indice: idx + 1,
+          instruccion: `🛑 Parada ${idx + 1}: Recoge/deja en ${st.address || `Parada P${idx + 1}`}`,
+          calle: st.address || `Parada P${idx + 1}`,
+          distanciaMetros: Math.round(
+            this.calcularDistanciaHaversineKm(st.lat, st.lng, nextPt[0], nextPt[1]) * 1000
+          ),
+          duracionSegundos: 60,
+          maniobra: 'straight',
+          coords: [st.lat, st.lng],
+        });
+      });
+      steps.push({
+        indice: validStops.length + 1,
+        instruccion: '🏁 Llega al destino final',
+        calle: 'Destino final',
+        distanciaMetros: 0,
+        duracionSegundos: 0,
+        maniobra: 'arrive',
+        coords: destino,
+      });
+      return steps;
+    };
 
     const waypoints: [number, number][] = [
       origen,
@@ -2582,6 +2624,10 @@ export class SaraFreightRoutingService {
         });
         if (wpParam) {
           proxyParams.set('waypoints', wpParam);
+          proxyParams.set(
+            'stopLabels',
+            validStops.map((p, idx) => (p.address || `Parada P${idx + 1}`).replace(/\|\|/g, ' ')).join('||')
+          );
         }
         const ctrl = new AbortController();
         const tid = setTimeout(() => ctrl.abort(), 6000);
@@ -2597,6 +2643,10 @@ export class SaraFreightRoutingService {
               distanciaKm: Math.max(0.1, Number(json.distanciaKm) || 0.1),
               duracionMinutos: Math.max(1, Number(json.duracionMinutos) || 1),
               coordenadasRuta: json.coordenadasRuta,
+              pasosNavegacion:
+                Array.isArray(json.pasosNavegacion) && json.pasosNavegacion.length > 0
+                  ? json.pasosNavegacion
+                  : buildFallbackMultiStopSteps(),
               fuente: 'osrm',
             };
           }
@@ -2662,6 +2712,7 @@ export class SaraFreightRoutingService {
       distanciaKm: Math.max(0.2, distRealVialKm),
       duracionMinutos: durMinutos,
       coordenadasRuta: coordsInterpoladas.length >= 2 ? coordsInterpoladas : waypoints,
+      pasosNavegacion: buildFallbackMultiStopSteps(),
       fuente: 'haversine',
     };
   }

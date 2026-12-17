@@ -48,6 +48,10 @@ export async function GET(request: NextRequest) {
     const destLng = parseFloat(searchParams.get('destLng') || '');
     const bearingParam = parseFloat(searchParams.get('bearing') || '');
     const rawWaypoints = (searchParams.get('waypoints') || '').trim();
+    const rawStopLabels = (searchParams.get('stopLabels') || '').trim();
+    const stopLabels = rawStopLabels
+      ? rawStopLabels.split('||').map((s) => s.trim())
+      : [];
     const parsedWaypoints: Array<[number, number]> = rawWaypoints
       ? rawWaypoints
           .split(';')
@@ -114,16 +118,32 @@ export async function GET(request: NextRequest) {
             }
           }
           const ladoLlegada = calcularLadoLlegada(coords, destLat, destLng);
-          const rawSteps = Array.isArray(route.legs)
-            ? route.legs.flatMap((leg: any) => (Array.isArray(leg?.steps) ? leg.steps : []))
-            : [];
-          const pasosNavegacion: PasoNavegacionVial[] = rawSteps.map((s: any, idx: number) => {
-            const paso = traducirPasoOsrm(s, idx);
-            if (paso.maniobra === 'arrive' && ladoLlegada !== 'frente') {
-              paso.instruccion = `Has llegado. El destino está a la ${ladoLlegada}`;
-            }
-            return paso;
+          const legs: any[] = Array.isArray(route.legs) ? route.legs : [];
+          const pasosNavegacion: PasoNavegacionVial[] = [];
+          let globalStepIdx = 0;
+
+          legs.forEach((leg: any, legIdx: number) => {
+            const isIntermediateLeg = legIdx < legs.length - 1;
+            const legSteps: any[] = Array.isArray(leg?.steps) ? leg.steps : [];
+            legSteps.forEach((s: any) => {
+              const paso = traducirPasoOsrm(s, globalStepIdx++);
+              if (paso.maniobra === 'arrive') {
+                if (isIntermediateLeg) {
+                  const stopName = stopLabels[legIdx] || `Parada P${legIdx + 1}`;
+                  const wpCoords = parsedWaypoints[legIdx] || paso.coords;
+                  paso.instruccion = `🛑 Parada ${legIdx + 1}: Detente en ${stopName}`;
+                  paso.calle = stopName;
+                  paso.maniobra = 'straight';
+                  paso.coords = wpCoords;
+                } else if (ladoLlegada !== 'frente') {
+                  paso.instruccion = `🏁 Has llegado al destino final (a la ${ladoLlegada})`;
+                }
+              }
+              pasosNavegacion.push(paso);
+            });
           });
+
+          const rawSteps = legs.flatMap((leg: any) => (Array.isArray(leg?.steps) ? leg.steps : []));
 
           const mainStreets = Array.from(
             new Set(

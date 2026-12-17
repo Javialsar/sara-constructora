@@ -15,6 +15,7 @@ interface SaraGoogleMapsNavPanelProps {
   onToggleVoice?: () => void;
   onRepeatCurrentStep?: () => void;
   topOffsetClass?: string;
+  paradas?: Array<{ id?: string; address: string; status?: string }>;
 }
 
 /**
@@ -115,6 +116,7 @@ export function SaraGoogleMapsNavPanel({
   onToggleVoice,
   onRepeatCurrentStep,
   topOffsetClass = 'top-3',
+  paradas = [],
 }: SaraGoogleMapsNavPanelProps) {
   const [expanded, setExpanded] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true
@@ -216,6 +218,23 @@ export function SaraGoogleMapsNavPanel({
               <p className="text-[10px] text-slate-400">Punto de partida · Sincronizado en vivo</p>
             </div>
           </div>
+
+          {/* Paradas intermedias programadas (descripción explícita para el conductor) */}
+          {paradas.filter((p) => p.status !== 'rejected').length > 0 && (
+            <div className="px-3.5 py-2 bg-cyan-950/50 border-b border-cyan-500/30 space-y-1">
+              <p className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                🛑 Paradas intermedias en esta ruta ({paradas.filter((p) => p.status !== 'rejected').length})
+              </p>
+              {paradas
+                .filter((p) => p.status !== 'rejected')
+                .map((stop, idx) => (
+                  <p key={stop.id || idx} className="text-[11px] font-bold text-cyan-100 truncate">
+                    <span className="font-mono text-cyan-300">P{idx + 1} · </span>
+                    {stop.address}
+                  </p>
+                ))}
+            </div>
+          )}
 
           {/* Lista vertical de pasos giro a giro con resaltado dinámico de la calle actual */}
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/70 custom-scrollbar">

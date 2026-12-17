@@ -37,6 +37,14 @@ export interface SolicitudFleteRealtime {
     direccion: string;
     coords: [number, number];
   }>;
+  paradas?: Array<{
+    id: string;
+    address: string;
+    lat: number;
+    lng: number;
+    status?: string;
+    extraFeeUSD?: number;
+  }>;
 }
 
 export interface ProofOfDeliveryData {

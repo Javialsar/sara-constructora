@@ -1014,6 +1014,42 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
+    // 5. Conductor notifica llegada exacta al punto de recogida (alerta inmediata al pasajero para solicitar su PIN)
+    if (action === 'driver_arrived') {
+      const row = await resolveSolicitudRow(admin, id, codigoAcceso);
+      if (!row) {
+        return NextResponse.json({ success: false, error: 'Solicitud no encontrada.' }, { status: 404 });
+      }
+      const { error: arrErr } = await admin
+        .from('fletes_solicitudes')
+        .update({ updated_at: new Date().toISOString() })
+        .eq('codigo_acceso', String(row.codigo_acceso || codigoAcceso));
+      if (arrErr) {
+        return NextResponse.json({ success: false, error: arrErr.message }, { status: 500 });
+      }
+      return NextResponse.json({ success: true, arrivedAt: new Date().toISOString() });
+    }
+
+    // Verificación estricta del PIN del pasajero antes de pasar el viaje a "en_curso"
+    if (body?.status === 'en_curso') {
+      const existingRow = await resolveSolicitudRow(admin, id, codigoAcceso);
+      const expectedPin = String(existingRow?.codigo_acceso || codigoAcceso || '')
+        .replace(/[^0-9]/g, '')
+        .slice(-4);
+      const suppliedPin = String(body?.pin ?? '')
+        .replace(/[^0-9]/g, '')
+        .slice(-4);
+      if (!suppliedPin || (expectedPin && suppliedPin !== expectedPin)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Código PIN de verificación del pasajero requerido o incorrecto para iniciar el viaje.',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     // Persistencia de telemetría GPS del conductor en PostGIS con guardia anti-spoofing
     if (
       typeof body?.driverLat === 'number' &&

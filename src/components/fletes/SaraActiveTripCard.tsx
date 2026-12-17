@@ -53,6 +53,7 @@ interface SaraActiveTripCardProps {
   onShareWhatsApp: () => void;
   onFinishOrCancel: () => void;
   currentCoords?: [number, number] | null;
+  paradas?: Array<{ id?: string; address: string; status?: string }>;
   liveTracking?: {
     etaMinutes: number | null;
     distanceMeters: number | null;
@@ -72,6 +73,7 @@ export function SaraActiveTripCard({
   onShareWhatsApp,
   onFinishOrCancel,
   currentCoords = null,
+  paradas = [],
   liveTracking = null
 }: SaraActiveTripCardProps) {
   const [isCommOpen, setIsCommOpen] = useState(false);
@@ -196,23 +198,43 @@ export function SaraActiveTripCard({
       <div
         className={`border-2 p-3.5 rounded-2xl text-center space-y-1 transition-all ${
           liveTracking?.hasArrivedPickup || (liveTracking?.etaMinutes !== null && liveTracking?.etaMinutes !== undefined && liveTracking.etaMinutes <= 1)
-            ? 'bg-gradient-to-r from-emerald-500/20 via-slate-900 to-amber-500/20 border-emerald-400 shadow-lg shadow-emerald-500/20'
+            ? 'bg-gradient-to-r from-emerald-500/25 via-slate-900 to-amber-500/25 border-emerald-400 shadow-lg shadow-emerald-500/25 ring-2 ring-emerald-400/40'
             : 'bg-gradient-to-r from-amber-500/15 via-slate-900 to-amber-500/15 border-amber-500/50'
         }`}
       >
         <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center justify-center gap-1">
           <ShieldCheck className="w-3.5 h-3.5" />
-          {liveTracking?.hasArrivedPickup
-            ? '¡Vehículo en el punto! Muestra tu PIN'
-            : 'PIN de Seguridad de Embarque y Entrega'}
+          {activeFreight.status === 'in_transit'
+            ? 'Código PIN Verificado · Viaje en Curso ✓'
+            : liveTracking?.hasArrivedPickup
+              ? '🚗 ¡Tu conductor llegó! Entrégale este PIN para iniciar'
+              : 'PIN de Verificación para Iniciar el Viaje'}
         </span>
         <p className="text-3xl font-black font-mono text-white tracking-[0.25em]">
           {activeFreight.accessCode || '—'}
         </p>
         <p className="text-[10px] text-slate-300">
-          Entrega este código de 4 dígitos al conductor al iniciar la carga para validar el viaje.
+          {activeFreight.status === 'in_transit'
+            ? 'Código validado correctamente al abordar el vehículo.'
+            : 'Cuando el conductor llegue a tu punto de recogida, indícale este código de 4 dígitos para iniciar el viaje.'}
         </p>
       </div>
+
+      {paradas.filter((p) => p.status !== 'rejected').length > 0 && (
+        <div className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-3 space-y-1.5">
+          <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 block">
+            🛑 Paradas intermedias sincronizadas ({paradas.filter((p) => p.status !== 'rejected').length})
+          </span>
+          {paradas
+            .filter((p) => p.status !== 'rejected')
+            .map((stop, idx) => (
+              <p key={stop.id || idx} className="text-xs text-slate-200 truncate">
+                <span className="font-mono font-black text-cyan-300">P{idx + 1} · </span>
+                {stop.address}
+              </p>
+            ))}
+        </div>
+      )}
 
       {/* CHECKLIST VISUAL DE ESTADOS EN VIVO */}
       <div className="space-y-1.5 bg-slate-900/80 p-3 rounded-2xl border border-slate-800">
